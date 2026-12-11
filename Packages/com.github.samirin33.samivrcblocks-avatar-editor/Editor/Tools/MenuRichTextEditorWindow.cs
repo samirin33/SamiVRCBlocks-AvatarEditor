@@ -707,7 +707,8 @@ namespace SamiVRCBlocksAvatar.Editor
         {
             if (_panelStyle == null)
             {
-                _panelStyle = new GUIStyle("HelpBox")
+                // 枠・背景なし。区切りは各パネルが描く細線に任せる
+                _panelStyle = new GUIStyle
                 {
                     padding = new RectOffset(8, 8, 8, 8)
                 };
@@ -741,7 +742,7 @@ namespace SamiVRCBlocksAvatar.Editor
             if (EditorGUI.EndChangeCheck())
                 LoadFromObject(next);
 
-            if (GUILayout.Button("取込", GUILayout.Width(44)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Import, "取込", 28f))
                 CollectFromCurrentSelection(true);
             using (new EditorGUI.DisabledScope(_selectedIndex < 0 || _selectedIndex >= _targets.Count))
             {
@@ -798,7 +799,7 @@ namespace SamiVRCBlocksAvatar.Editor
             _listScroll = EditorGUILayout.BeginScrollView(_listScroll, GUILayout.ExpandHeight(true));
             if (_targets.Count == 0)
             {
-                EditorGUILayout.HelpBox("MA Menu Item または VRC Expressions Menu を選択してください。", MessageType.None);
+                SamirinUi.Message("MA Menu Item または VRC Expressions Menu を選択してください。", MessageType.None);
             }
             else
             {
@@ -917,7 +918,7 @@ namespace SamiVRCBlocksAvatar.Editor
             EditorGUILayout.BeginHorizontal();
             var plain = MenuRichTextUtility.StripTags(_text);
             EditorGUILayout.LabelField($"文字数 {(_text ?? "").Length}（表示 {plain.Length}）", EditorStyles.miniLabel);
-            if (GUILayout.Button("コピー", GUILayout.Width(56)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "コピー", 24f))
             {
                 EditorGUIUtility.systemCopyBuffer = _text ?? "";
                 SetStatus("ソースをコピーしました。", MessageType.Info);
@@ -925,7 +926,7 @@ namespace SamiVRCBlocksAvatar.Editor
 
             using (new EditorGUI.DisabledScope(target == null || (_autoApply && !_dirty)))
             {
-                if (GUILayout.Button("書き込む", GUILayout.Width(64)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Save, "書き込む", 28f))
                     ApplyToTarget(true);
             }
 
@@ -1366,11 +1367,11 @@ namespace SamiVRCBlocksAvatar.Editor
                 "<sub>下付き</sub>  <sup>上付き</sup>  <mark=#FFE066>ハイライト</mark>  <smallcaps>ABC</smallcaps>\n" +
                 "MA Menu Item では GameObject 名ではなく label に書き込みます（リッチテキスト用）。";
 
-            var style = new GUIStyle(EditorStyles.helpBox)
+            var style = new GUIStyle(EditorStyles.wordWrappedMiniLabel)
             {
                 wordWrap = true,
                 richText = false,
-                padding = new RectOffset(10, 10, 10, 10)
+                padding = new RectOffset(4, 4, 4, 4)
             };
             var available = _formatGui != null ? _formatGui.contentRect.width : 0f;
             var width = Mathf.Max(160f, available - 40f);

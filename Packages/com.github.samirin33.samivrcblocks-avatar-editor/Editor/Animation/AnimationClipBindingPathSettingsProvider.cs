@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEditor;
-using UnityEngine;
 using Samirin33.AvatarEditor.Animation.Editor;
 using Samirin33.Editor;
 
@@ -34,7 +33,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             {
                 EditorGUILayout.Space(4);
                 var helpRect = EditorGUILayout.GetControlRect(false, 64);
-                EditorGUI.HelpBox(helpRect,
+                SamirinUi.Message(helpRect,
                     "ヒエラルキーの変更やオブジェクトのリネームに合わせて、AnimationClip のバインドパスを自動修正するかどうかを設定します。\n" +
                     "Clip Binding Path Replace ウィンドウの「ヒエラルキーを監視」と同じ設定です。",
                     MessageType.Info);

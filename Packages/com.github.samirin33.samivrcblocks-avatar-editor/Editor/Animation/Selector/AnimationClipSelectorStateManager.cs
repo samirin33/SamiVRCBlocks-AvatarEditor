@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
-using UnityEditor.Animations;
 using UnityEngine;
 using Samirin33.AvatarEditor.Animation.Editor;
 
@@ -39,18 +38,14 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             return _cachedSettings;
         }
 
-        /// <summary>Settings インスタンスを外部から設定する（AnimationClipSelector.OnEnable で呼ぶ）。</summary>
-        internal static void SetSettingsInstance(AnimationClipSelectorSettings settings)
-        {
-            _cachedSettings = settings;
-        }
+        /// <summary>UI 側で読み込んだ Settings インスタンスを共有する。</summary>
+        internal static void SetSettingsInstance(AnimationClipSelectorSettings settings) => _cachedSettings = settings;
 
         #region フォールダウン状態
 
         /// <summary>
         /// 指定コントローラーのフォールダウン状態を Settings から Dictionary に復元する。
         /// 保存済みの状態がなければ何もしない（デフォルトの全展開を維持）。
-        /// 折りたたまれていたキーを false として設定する。
         /// </summary>
         public static void RestoreFoldoutState(string controllerPath, Dictionary<string, bool> foldoutState)
         {
@@ -59,11 +54,8 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             if (settings == null) return;
             if (!settings.HasFoldoutState(controllerPath)) return;
 
-            var collapsedKeys = settings.GetCollapsedFoldoutKeys(controllerPath);
-            foreach (var key in collapsedKeys)
-            {
+            foreach (var key in settings.GetCollapsedFoldoutKeys(controllerPath))
                 foldoutState[key] = false;
-            }
         }
 
         /// <summary>
@@ -94,7 +86,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         public static AnimationClip GetLastSelectedClip(string controllerPath)
         {
             var settings = GetSettings();
-            return settings?.GetLastDisplayedClip(controllerPath);
+            return settings != null ? settings.GetLastDisplayedClip(controllerPath) : null;
         }
 
         /// <summary>
@@ -105,10 +97,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         {
             if (string.IsNullOrEmpty(controllerPath) || clip == null) return;
             var settings = GetSettings();
-            if (settings == null) return;
-
-            var current = settings.GetLastDisplayedClip(controllerPath);
-            if (current == clip) return;
+            if (settings == null || settings.GetLastDisplayedClip(controllerPath) == clip) return;
 
             settings.SetLastDisplayedClip(controllerPath, clip);
             RequestSave();
@@ -130,12 +119,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         {
             if (!_pendingSave) return;
             _pendingSave = false;
-            var settings = GetSettings();
-            if (settings != null)
-            {
-                EditorUtility.SetDirty(settings);
-                AssetDatabase.SaveAssets();
-            }
+            AnimationClipSelector.SaveSettingsAsset(GetSettings());
         }
 
         private static void OnEditorUpdate()
@@ -144,8 +128,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             if (EditorApplication.timeSinceStartup - _pendingSaveRequestTime < SaveDebounceSeconds) return;
 
             _pendingSave = false;
-            var settings = GetSettings();
-            if (settings != null)
+            if (GetSettings() != null)
                 AssetDatabase.SaveAssets();
         }
 
@@ -174,30 +157,14 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 return;
             }
 
-            var controllerPath = GetControllerPath(animator.runtimeAnimatorController);
-            if (string.IsNullOrEmpty(controllerPath)) return;
-
-            if (controllerPath == _lastRestoredControllerPath) return;
+            var controllerPath = AnimationClipSelector.GetControllerPath(animator.runtimeAnimatorController);
+            if (string.IsNullOrEmpty(controllerPath) || controllerPath == _lastRestoredControllerPath) return;
             _lastRestoredControllerPath = controllerPath;
 
             var lastClip = GetLastSelectedClip(controllerPath);
             if (lastClip == null) return;
 
-            EditorApplication.delayCall += () =>
-            {
-                var animWindow = AnimationWindowHelper.GetAnimationWindow();
-                if (animWindow != null)
-                    AnimationWindowHelper.SetAnimationWindowClip(lastClip);
-            };
-        }
-
-        private static string GetControllerPath(RuntimeAnimatorController controller)
-        {
-            if (controller == null) return null;
-            var animController = controller is AnimatorOverrideController ov
-                ? ov.runtimeAnimatorController as AnimatorController
-                : controller as AnimatorController;
-            return animController != null ? AssetDatabase.GetAssetPath(animController) : null;
+            EditorApplication.delayCall += () => AnimationWindowHelper.SetAnimationWindowClip(lastClip);
         }
 
         #endregion

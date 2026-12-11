@@ -1,4 +1,3 @@
-using UnityEditor;
 using UnityEngine;
 
 namespace Samirin33.AvatarEditor.Animation.Editor

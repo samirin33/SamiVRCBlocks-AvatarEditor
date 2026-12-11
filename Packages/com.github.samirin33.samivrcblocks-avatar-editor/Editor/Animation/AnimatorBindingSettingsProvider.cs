@@ -6,7 +6,6 @@ using Samirin33.Editor;
 
 namespace Samirin33.AvatarEditor.Tools.Editor
 {
-#if UNITY_2022_2_OR_NEWER
     /// <summary>
     /// AnimatorBinding のショートカット一覧と、Unity ショートカット管理への案内。
     /// </summary>
@@ -27,6 +26,14 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 "Animator エディタの表示中心に New State を作成。中心座標を取得できない場合は、選択ステート付近にフォールバックして作成。")
         };
 
+        private static readonly string[] ShortcutsWindowMenuPaths =
+        {
+            "Edit/Shortcuts...",
+            "Edit/Shortcuts",
+            "Window/Shortcuts",
+            "Window/General/Shortcuts"
+        };
+
         public AnimatorBindingSettingsProvider(string path, SettingsScope scopes)
             : base(path, scopes)
         {
@@ -38,7 +45,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             {
                 EditorGUILayout.Space(6);
                 EditorGUILayout.LabelField("Animator Binding（キーボードショートカット）", EditorStyles.boldLabel);
-                EditorGUILayout.HelpBox(
+                SamirinUi.Message(
                     "以下のショートカットは Unity の「ショートカット管理」に登録されています。\n" +
                     "トランジション設定のコピー／ペーストや順序変更は、AnimatorTransitionEditOperations で本ツール群（まとめてコピー等）と共有されています。\n" +
                     "キーを変更する場合: メニュー「Edit > Shortcuts...」（または「Edit > Shortcuts...」に相当する項目）を開き、検索欄に「Samirin」と入力して割り当てを変更してください。\n" +
@@ -47,11 +54,10 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
                 EditorGUILayout.Space(6);
 
-                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                using (new SamirinUi.SectionScope())
                 {
-                    for (var i = 0; i < Rows.Length; i++)
+                    foreach (var row in Rows)
                     {
-                        var row = Rows[i];
                         EditorGUILayout.LabelField(row.labelJa, EditorStyles.boldLabel);
                         if (!string.IsNullOrEmpty(row.hint))
                             EditorGUILayout.LabelField(row.hint, EditorStyles.wordWrappedMiniLabel);
@@ -83,9 +89,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             try
             {
-                var b = ShortcutManager.instance.GetShortcutBinding(shortcutId);
-                var s = b.ToString();
-                return string.IsNullOrEmpty(s) ? "" : s;
+                return ShortcutManager.instance.GetShortcutBinding(shortcutId).ToString();
             }
             catch
             {
@@ -95,14 +99,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         private static void TryOpenShortcutsWindow()
         {
-            var candidates = new[]
-            {
-                "Edit/Shortcuts...",
-                "Edit/Shortcuts",
-                "Window/Shortcuts",
-                "Window/General/Shortcuts"
-            };
-            foreach (var path in candidates)
+            foreach (var path in ShortcutsWindowMenuPaths)
             {
                 if (EditorApplication.ExecuteMenuItem(path))
                     return;
@@ -128,5 +125,4 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             };
         }
     }
-#endif
 }

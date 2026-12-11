@@ -64,7 +64,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 _missingRefreshQueued = false;
                 if (this == null)
                     return;
-                RefreshMissingPathsFromOutside();
+                RebuildMissingPaths();
             };
         }
 
@@ -74,13 +74,8 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             AnimationClipSelector.InvalidatePathConflictCache();
         }
 
-        /// <summary>パス置換やヒエラルキー変更のあと、ウィンドウ外から Missing 一覧を更新する。</summary>
-        internal void RefreshMissingPathsFromOutside()
-        {
-            RebuildMissingPaths();
-        }
-
-        private void RebuildMissingPaths()
+        /// <summary>Missing 一覧を作り直す。パス置換やヒエラルキー変更のあと、ウィンドウ外からも呼ぶ。</summary>
+        internal void RebuildMissingPaths()
         {
             if (_clip == null || _root == null)
             {
@@ -99,14 +94,6 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             Repaint();
         }
 
-        private List<AnimationClip> GetClipsWithMissingPath(string path)
-        {
-            return AnimationClipBindingPathUtility.GetClipsWithMissingPath(
-                _root.transform,
-                _controllerClips,
-                path);
-        }
-
         private void OnGUI()
         {
             SamirinEditorStyleHelper.DrawWithBlueBackground(() =>
@@ -123,7 +110,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                     EditorGUILayout.LabelField("Root: " + _root.name, EditorStyles.miniLabel);
 
                 EditorGUILayout.Space(4);
-                EditorGUILayout.HelpBox(
+                SamirinUi.Message(
                     "ルートオブジェクトから見つからない Transform パスにバインドされたキーです。\n" +
                     "同じ Missing パスを複数 Clip が持つ場合、全 Clip をまとめて置換・削除できます。",
                     MessageType.Info);
@@ -132,16 +119,10 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    // if (GUILayout.Button("Binding Path Replace を開く（選択 Clip）", GUILayout.Height(24)))
-                    // {
-                    //     OpenPathReplace(null, new[] { _clip });
-                    // }
-
+                    GUILayout.FlexibleSpace();
                     EditorGUI.BeginDisabledGroup(_missingPaths.Count == 0);
-                    if (GUILayout.Button("選択 Clip の Missing をすべて削除", GUILayout.Height(24)))
-                    {
+                    if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "選択 Clip の Missing をすべて削除", 28f))
                         RemoveAllMissingBindings(new[] { _clip });
-                    }
                     EditorGUI.EndDisabledGroup();
                 }
 
@@ -172,10 +153,10 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         private bool DrawMissingPathEntry(string path)
         {
             var removed = false;
-            var affectedClips = GetClipsWithMissingPath(path);
+            var affectedClips = AnimationClipBindingPathUtility.GetClipsWithMissingPath(_root.transform, _controllerClips, path);
             var otherClipCount = affectedClips.Count(c => c != _clip);
 
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
 
             SamirinEditorStyleHelper.DrawWithDefaultFont(() =>
             {
@@ -186,19 +167,19 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 if (affectedClips.Count > 1)
                 {
                     var clipNames = string.Join(", ", affectedClips.Select(c => c.name));
-                    EditorGUILayout.HelpBox(
+                    SamirinUi.Message(
                         $"同じ Missing パスを持つ Clip: {affectedClips.Count} 件\n{clipNames}",
                         MessageType.None);
                 }
 
-                EditorGUILayout.LabelField("一括操作（同パスを含む全 Clip）", EditorStyles.miniBoldLabel);
                 EditorGUILayout.BeginHorizontal();
-                if (GUILayout.Button($"全 {affectedClips.Count} Clip で置換", GUILayout.MinWidth(130)))
+                EditorGUILayout.LabelField("一括操作（同パスを含む全 Clip）", EditorStyles.miniBoldLabel);
+                if (SamirinUi.IconButton(SamirinUi.Icons.Refresh, $"全 {affectedClips.Count} Clip で置換", 28f))
                 {
                     OpenPathReplace(path, affectedClips);
                 }
 
-                if (GUILayout.Button($"全 {affectedClips.Count} Clip から削除", GUILayout.MinWidth(150)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, $"全 {affectedClips.Count} Clip から削除", 28f))
                 {
                     if (RemoveBindingsAtPathFromClips(affectedClips, path))
                         removed = true;
@@ -207,14 +188,14 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
                 if (otherClipCount > 0)
                 {
-                    EditorGUILayout.LabelField("選択 Clip のみ", EditorStyles.miniBoldLabel);
                     EditorGUILayout.BeginHorizontal();
-                    if (GUILayout.Button("選択 Clip で置換", GUILayout.MinWidth(130)))
+                    EditorGUILayout.LabelField("選択 Clip のみ", EditorStyles.miniBoldLabel);
+                    if (SamirinUi.IconButton(SamirinUi.Icons.Refresh, "選択 Clip で置換", 28f))
                     {
                         OpenPathReplace(path, new[] { _clip });
                     }
 
-                    if (GUILayout.Button("選択 Clip から削除", GUILayout.MinWidth(130)))
+                    if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "選択 Clip から削除", 28f))
                     {
                         if (RemoveBindingsAtPath(_clip, path))
                             removed = true;
@@ -237,7 +218,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 targetClips,
                 pathFrom,
                 _root != null ? _root.transform : null);
-            AnimationClipSelector.SetAnimationWindowToClip(_clip);
+            AnimationWindowHelper.EnsureAnimationWindowOpenAndSetClip(_clip);
         }
 
         private bool RemoveBindingsAtPath(AnimationClip clip, string path)

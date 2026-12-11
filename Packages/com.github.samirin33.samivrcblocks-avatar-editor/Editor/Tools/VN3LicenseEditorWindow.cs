@@ -85,7 +85,7 @@ namespace SamiVRCBlocksAvatar.Editor
                             _info.credit = EditorGUILayout.TextField("クレジット表記（例）", _info.credit ?? "");
                         _info.recommendedHashtags = EditorGUILayout.TextField("推奨ハッシュタグ", _info.recommendedHashtags ?? "");
                         _info.licenseTerm = EditorGUILayout.TextField("許諾期間", _info.licenseTerm ?? "");
-                        EditorGUILayout.HelpBox(
+                        SamirinUi.Message(
                             "空白の場合、「許諾期間はユーザーとなった日から開始され、期間の定めはありません。権利者がウェブサイト等で規約変更を周知した後の利用で変更に同意したものとみなす」となります。",
                             MessageType.None);
                         _info.licenseVersion = EditorGUILayout.TextField("利用規約バージョン", _info.licenseVersion ?? VN3LicenseInfo.CurrentVersion);
@@ -201,7 +201,7 @@ namespace SamiVRCBlocksAvatar.Editor
                     EditorGUILayout.LabelField("出力先（Package Exporter と共有）");
                     EditorGUILayout.BeginHorizontal();
                     _outputDirectory = EditorGUILayout.TextField("出力ディレクトリ", _outputDirectory ?? "", GUILayout.ExpandWidth(true));
-                    if (GUILayout.Button("参照", GUILayout.MinWidth(36)))
+                    if (SamirinUi.IconButton(SamirinUi.Icons.Folder, "参照", 28f))
                     {
                         var selected = EditorUtility.OpenFolderPanel("出力先を選択", _outputDirectory, "");
                         if (!string.IsNullOrEmpty(selected))
@@ -222,7 +222,7 @@ namespace SamiVRCBlocksAvatar.Editor
                     EditorGUILayout.Space(6);
 
                     GUI.enabled = !string.IsNullOrEmpty(_outputDirectory);
-                    if (GUILayout.Button("指定フォルダに生成", GUILayout.Height(28), GUILayout.ExpandWidth(true)))
+                    if (SamirinUi.IconLabelButton(SamirinUi.Icons.Apply, "指定フォルダに生成", "指定フォルダに生成", GUILayout.Height(28), GUILayout.ExpandWidth(true)))
                     {
                         EditorPrefs.SetString(EditorPrefsKeyOutputDirectory, _outputDirectory);
                         var result = LicenseGenerator.GenerateToFolder(_outputDirectory, _info);

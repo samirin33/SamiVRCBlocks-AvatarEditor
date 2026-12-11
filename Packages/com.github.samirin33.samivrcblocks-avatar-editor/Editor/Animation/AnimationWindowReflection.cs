@@ -13,111 +13,67 @@ namespace Samirin33.AvatarEditor.Animation.Editor
     /// </summary>
     internal static class AnimationWindowReflection
     {
-        private static readonly Assembly UnityEditorAssembly = typeof(EditorWindow).Assembly;
+        internal const BindingFlags InstanceFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        private static readonly Type AnimationWindowType = typeof(EditorWindow).Assembly.GetType("UnityEditor.AnimationWindow");
 
         public static EditorWindow GetAnimationWindow()
         {
-            var windowType = UnityEditorAssembly.GetType("UnityEditor.AnimationWindow");
-            if (windowType == null) return null;
-
-            var windows = (EditorWindow[])Resources.FindObjectsOfTypeAll(windowType);
+            if (AnimationWindowType == null) return null;
+            var windows = (EditorWindow[])Resources.FindObjectsOfTypeAll(AnimationWindowType);
             return windows.Length > 0 ? windows[0] : null;
         }
 
         public static bool TryGetAnimationWindowState(out object state)
         {
             state = null;
-            var window = GetAnimationWindow();
-            if (window == null) return false;
-
-            var animEditorField = window.GetType().GetField("m_AnimEditor", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            var animEditor = animEditorField?.GetValue(window);
+            var animEditor = GetFieldValue(GetAnimationWindow(), "m_AnimEditor");
             if (animEditor == null) return false;
-
-            var stateField = animEditor.GetType().GetField("m_State", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            state = stateField?.GetValue(animEditor);
+            state = GetFieldValue(animEditor, "m_State");
             return state != null;
         }
 
-        public static AnimationClip GetActiveAnimationClip(object state)
-        {
-            if (state == null) return null;
-            var prop = state.GetType().GetProperty("activeAnimationClip", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop?.GetValue(state) as AnimationClip;
-        }
+        public static AnimationClip GetActiveAnimationClip(object state) =>
+            GetPropertyValue(state, "activeAnimationClip") as AnimationClip;
+
+        internal static GameObject GetActiveRootGameObject(object state) =>
+            GetPropertyValue(state, "activeRootGameObject") as GameObject;
 
         public static bool TryGetStateTime(object state, out float time)
         {
             time = 0f;
             if (state == null) return false;
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             var t = state.GetType();
             foreach (var name in new[] { "time", "currentTime" })
             {
-                var prop = t.GetProperty(name, flags);
-                if (prop == null) continue;
-                if (prop.PropertyType == typeof(float))
+                var prop = t.GetProperty(name, InstanceFlags);
+                if (prop == null || (prop.PropertyType != typeof(float) && prop.PropertyType != typeof(double)))
+                    continue;
+                try
                 {
-                    try
-                    {
-                        time = (float)prop.GetValue(state);
-                        return true;
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
+                    time = Convert.ToSingle(prop.GetValue(state));
+                    return true;
                 }
-                if (prop.PropertyType == typeof(double))
+                catch (Exception)
                 {
-                    try
-                    {
-                        time = (float)(double)prop.GetValue(state);
-                        return true;
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
                 }
             }
             return false;
         }
 
-        public static IEnumerable GetActiveCurves(object state)
-        {
-            if (state == null) return null;
-            var prop = state.GetType().GetProperty("activeCurves", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop?.GetValue(state) as IEnumerable;
-        }
+        public static IEnumerable GetActiveCurves(object state) => GetPropertyValue(state, "activeCurves") as IEnumerable;
 
-        public static string GetCurvePath(object curve)
-        {
-            if (curve == null) return null;
-            var prop = curve.GetType().GetProperty("path", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop?.GetValue(curve) as string;
-        }
+        public static string GetCurvePath(object curve) => GetPropertyValue(curve, "path") as string;
 
-        public static string GetCurvePropertyName(object curve)
-        {
-            if (curve == null) return null;
-            var prop = curve.GetType().GetProperty("propertyName", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop?.GetValue(curve) as string;
-        }
+        public static string GetCurvePropertyName(object curve) => GetPropertyValue(curve, "propertyName") as string;
 
-        public static IEnumerable GetCurveKeyframes(object curve)
-        {
-            if (curve == null) return null;
-            var field = curve.GetType().GetField("m_Keyframes", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return field?.GetValue(curve) as IEnumerable;
-        }
+        public static IEnumerable GetCurveKeyframes(object curve) => GetFieldValue(curve, "m_Keyframes") as IEnumerable;
 
         public static void SetCurveKeyframesOrder(object curve, IList keyframeObjects)
         {
             if (curve == null || keyframeObjects == null) return;
 
-            var field = curve.GetType().GetField("m_Keyframes", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            var keyframeList = field?.GetValue(curve);
+            var keyframeList = GetFieldValue(curve, "m_Keyframes");
             if (keyframeList == null) return;
 
             var clearMethod = keyframeList.GetType().GetMethod("Clear");
@@ -126,107 +82,32 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
             clearMethod.Invoke(keyframeList, null);
             foreach (var kf in keyframeObjects)
-            {
                 addMethod.Invoke(keyframeList, new[] { kf });
-            }
         }
 
-        public static float GetKeyframeTime(object keyframe)
-        {
-            if (keyframe == null) return 0;
-            var prop = keyframe.GetType().GetProperty("time", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop != null ? (float)prop.GetValue(keyframe) : 0;
-        }
-
-        public static float GetKeyframeValue(object keyframe)
-        {
-            if (keyframe == null) return 0;
-            var prop = keyframe.GetType().GetProperty("value", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop != null ? (float)prop.GetValue(keyframe) : 0;
-        }
-
-        public static void SetKeyframeValue(object keyframe, float value)
-        {
-            if (keyframe == null) return;
-            var prop = keyframe.GetType().GetProperty("value", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            prop?.SetValue(keyframe, value);
-        }
-
-        public static float GetKeyframeInTangent(object keyframe)
-        {
-            if (keyframe == null) return 0;
-            var prop = keyframe.GetType().GetProperty("inTangent", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop != null ? (float)prop.GetValue(keyframe) : 0;
-        }
-
-        public static void SetKeyframeInTangent(object keyframe, float value)
-        {
-            if (keyframe == null) return;
-            var prop = keyframe.GetType().GetProperty("inTangent", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            prop?.SetValue(keyframe, value);
-        }
-
-        public static float GetKeyframeOutTangent(object keyframe)
-        {
-            if (keyframe == null) return 0;
-            var prop = keyframe.GetType().GetProperty("outTangent", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop != null ? (float)prop.GetValue(keyframe) : 0;
-        }
-
-        public static void SetKeyframeOutTangent(object keyframe, float value)
-        {
-            if (keyframe == null) return;
-            var prop = keyframe.GetType().GetProperty("outTangent", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            prop?.SetValue(keyframe, value);
-        }
-
-        public static float GetKeyframeInWeight(object keyframe)
-        {
-            if (keyframe == null) return 0;
-            var prop = keyframe.GetType().GetProperty("inWeight", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop != null ? (float)prop.GetValue(keyframe) : 0;
-        }
-
-        public static void SetKeyframeInWeight(object keyframe, float value)
-        {
-            if (keyframe == null) return;
-            var prop = keyframe.GetType().GetProperty("inWeight", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            prop?.SetValue(keyframe, value);
-        }
-
-        public static float GetKeyframeOutWeight(object keyframe)
-        {
-            if (keyframe == null) return 0;
-            var prop = keyframe.GetType().GetProperty("outWeight", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            return prop != null ? (float)prop.GetValue(keyframe) : 0;
-        }
-
-        public static void SetKeyframeOutWeight(object keyframe, float value)
-        {
-            if (keyframe == null) return;
-            var prop = keyframe.GetType().GetProperty("outWeight", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            prop?.SetValue(keyframe, value);
-        }
-
-        public static void SetKeyframeWeightedMode(object keyframe, WeightedMode mode)
-        {
-            if (keyframe == null) return;
-            var prop = keyframe.GetType().GetProperty("weightedMode", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            prop?.SetValue(keyframe, mode);
-        }
+        public static float GetKeyframeTime(object keyframe) => GetFloatProperty(keyframe, "time");
+        public static float GetKeyframeValue(object keyframe) => GetFloatProperty(keyframe, "value");
+        public static void SetKeyframeValue(object keyframe, float value) => SetPropertyValue(keyframe, "value", value);
+        public static float GetKeyframeInTangent(object keyframe) => GetFloatProperty(keyframe, "inTangent");
+        public static void SetKeyframeInTangent(object keyframe, float value) => SetPropertyValue(keyframe, "inTangent", value);
+        public static float GetKeyframeOutTangent(object keyframe) => GetFloatProperty(keyframe, "outTangent");
+        public static void SetKeyframeOutTangent(object keyframe, float value) => SetPropertyValue(keyframe, "outTangent", value);
+        public static float GetKeyframeInWeight(object keyframe) => GetFloatProperty(keyframe, "inWeight");
+        public static void SetKeyframeInWeight(object keyframe, float value) => SetPropertyValue(keyframe, "inWeight", value);
+        public static float GetKeyframeOutWeight(object keyframe) => GetFloatProperty(keyframe, "outWeight");
+        public static void SetKeyframeOutWeight(object keyframe, float value) => SetPropertyValue(keyframe, "outWeight", value);
+        public static void SetKeyframeWeightedMode(object keyframe, WeightedMode mode) => SetPropertyValue(keyframe, "weightedMode", mode);
 
         public static void SaveKeySelection(object state, string undoLabel)
         {
             if (state == null) return;
-            var method = state.GetType().GetMethod("SaveKeySelection", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            method?.Invoke(state, new object[] { undoLabel });
+            state.GetType().GetMethod("SaveKeySelection", InstanceFlags)?.Invoke(state, new object[] { undoLabel });
         }
 
         public static void SaveCurve(object state, AnimationClip clip, object curve, string undoLabel)
         {
             if (state == null || clip == null || curve == null) return;
-            var methods = state.GetType().GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            foreach (var m in methods)
+            foreach (var m in state.GetType().GetMethods(InstanceFlags))
             {
                 if (m.Name == "SaveCurve" && m.GetParameters().Length == 3)
                 {
@@ -236,18 +117,50 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             }
         }
 
+        public static void SaveCurves(object state, AnimationClip clip, ICollection curves, string undoLabel)
+        {
+            if (state == null || clip == null || curves == null || curves.Count == 0)
+                return;
+
+            foreach (var m in state.GetType().GetMethods(InstanceFlags))
+            {
+                if (m.Name != "SaveCurves")
+                    continue;
+                var ps = m.GetParameters();
+                if (ps.Length != 3
+                    || !typeof(AnimationClip).IsAssignableFrom(ps[0].ParameterType)
+                    || !typeof(string).IsAssignableFrom(ps[2].ParameterType))
+                    continue;
+
+                // ICollection<AnimationWindowCurve> へ詰め替える
+                object typedList = curves;
+                if (ps[1].ParameterType.IsGenericType)
+                {
+                    var elemType = ps[1].ParameterType.GetGenericArguments()[0];
+                    var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(elemType));
+                    foreach (var curve in curves)
+                        list.Add(curve);
+                    typedList = list;
+                }
+
+                m.Invoke(state, new object[] { clip, typedList, undoLabel });
+                return;
+            }
+
+            foreach (var curve in curves)
+                SaveCurve(state, clip, curve, undoLabel);
+        }
+
         public static void ResampleAnimation(object state)
         {
             if (state == null) return;
-            var method = state.GetType().GetMethod("ResampleAnimation", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            method?.Invoke(state, Array.Empty<object>());
+            state.GetType().GetMethod("ResampleAnimation", InstanceFlags)?.Invoke(state, Array.Empty<object>());
         }
 
         public static void ClearSelectedKeysCache(object state)
         {
             if (state == null) return;
-            var field = state.GetType().GetField("m_SelectedKeysCache", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            field?.SetValue(state, null);
+            state.GetType().GetField("m_SelectedKeysCache", InstanceFlags)?.SetValue(state, null);
         }
 
         /// <summary>
@@ -257,29 +170,23 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         public static bool TryGetSelectedHierarchyPath(object state, out string path)
         {
             path = null;
-            if (state == null)
-                return false;
-
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            object hierarchyState = state.GetType().GetProperty("hierarchyState", flags)?.GetValue(state);
-            object hierarchyData = state.GetType().GetProperty("hierarchyData", flags)?.GetValue(state);
+            var hierarchyState = GetPropertyValue(state, "hierarchyState");
+            var hierarchyData = GetPropertyValue(state, "hierarchyData");
             if (hierarchyState == null || hierarchyData == null)
                 return false;
 
-            object selectedIds = hierarchyState.GetType().GetProperty("selectedIDs", flags)?.GetValue(hierarchyState);
-            if (!(selectedIds is IList ids) || ids.Count == 0)
+            if (!(GetPropertyValue(hierarchyState, "selectedIDs") is IList ids) || ids.Count == 0)
                 return false;
 
             MethodInfo findItem = null;
-            MethodInfo[] methods = hierarchyData.GetType().GetMethods(flags);
-            for (int i = 0; i < methods.Length; i++)
+            foreach (var m in hierarchyData.GetType().GetMethods(InstanceFlags))
             {
-                if (methods[i].Name != "FindItem")
+                if (m.Name != "FindItem")
                     continue;
-                ParameterInfo[] parameters = methods[i].GetParameters();
+                var parameters = m.GetParameters();
                 if (parameters.Length == 1 && parameters[0].ParameterType == typeof(int))
                 {
-                    findItem = methods[i];
+                    findItem = m;
                     break;
                 }
             }
@@ -287,19 +194,19 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (findItem == null)
                 return false;
 
-            for (int i = 0; i < ids.Count; i++)
+            foreach (var idObj in ids)
             {
-                if (!(ids[i] is int id))
+                if (!(idObj is int id))
                     continue;
 
-                object item = findItem.Invoke(hierarchyData, new object[] { id });
+                var item = findItem.Invoke(hierarchyData, new object[] { id });
                 if (item == null)
                     continue;
 
-                FieldInfo pathField = item.GetType().GetField("path", flags);
-                string itemPath = pathField != null
+                var pathField = item.GetType().GetField("path", InstanceFlags);
+                var itemPath = pathField != null
                     ? pathField.GetValue(item) as string
-                    : item.GetType().GetProperty("path", flags)?.GetValue(item) as string;
+                    : GetPropertyValue(item, "path") as string;
                 if (itemPath == null)
                     continue;
 
@@ -315,43 +222,97 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         /// </summary>
         public static void StopAnimationWindowPreview()
         {
-            EditorWindow window = GetAnimationWindow();
+            var window = GetAnimationWindow();
             if (window == null)
                 return;
 
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            Type type = window.GetType();
-            TrySetBool(window, type, "playing", false, flags);
-            TrySetBool(window, type, "previewing", false, flags);
+            SetBool(window, "playing", false, includeFields: false);
+            SetBool(window, "previewing", false, includeFields: false);
             if (!AnimationMode.InAnimationMode())
                 return;
 
-            if (!TryGetAnimationWindowState(out object state) || state == null)
+            if (!TryGetAnimationWindowState(out var state))
                 return;
 
-            Type stateType = state.GetType();
-            TrySetBool(state, stateType, "playing", false, flags);
-            TrySetBool(state, stateType, "previewing", false, flags);
+            SetBool(state, "playing", false, includeFields: false);
+            SetBool(state, "previewing", false, includeFields: false);
             if (!AnimationMode.InAnimationMode())
                 return;
 
-            TrySetBool(state, stateType, "recording", false, flags);
-            TrySetBool(state, stateType, "previewing", false, flags);
+            SetBool(state, "recording", false, includeFields: false);
+            SetBool(state, "previewing", false, includeFields: false);
         }
 
-        private static void TrySetBool(object target, Type type, string name, bool value, BindingFlags flags)
+        /// <summary>bool プロパティ（無ければ同名 / m_ 接頭辞のフィールド）を読む。読めなければ false。</summary>
+        internal static bool GetBool(object target, string name)
         {
-            PropertyInfo property = type.GetProperty(name, flags);
-            if (property == null || property.PropertyType != typeof(bool) || !property.CanWrite)
-                return;
+            if (target == null) return false;
+            var type = target.GetType();
+            var prop = type.GetProperty(name, InstanceFlags);
+            if (prop != null && prop.PropertyType == typeof(bool))
+            {
+                try { return (bool)prop.GetValue(target); }
+                catch (Exception) { }
+            }
+            var field = FindBoolField(type, name);
+            if (field != null)
+            {
+                try { return (bool)field.GetValue(target); }
+                catch (Exception) { }
+            }
+            return false;
+        }
 
-            try
+        /// <summary>書き込み可能な bool プロパティへ設定する。includeFields なら失敗時に同名 / m_ 接頭辞のフィールドへ書く。</summary>
+        internal static void SetBool(object target, string name, bool value, bool includeFields)
+        {
+            if (target == null) return;
+            var type = target.GetType();
+            var prop = type.GetProperty(name, InstanceFlags);
+            if (prop != null && prop.PropertyType == typeof(bool) && prop.CanWrite)
             {
-                property.SetValue(target, value, null);
+                try
+                {
+                    prop.SetValue(target, value);
+                    return;
+                }
+                catch (Exception)
+                {
+                }
             }
-            catch (Exception)
+            if (!includeFields) return;
+            var field = FindBoolField(type, name);
+            if (field != null)
             {
+                try { field.SetValue(target, value); }
+                catch (Exception) { }
             }
+        }
+
+        private static FieldInfo FindBoolField(Type type, string name)
+        {
+            var field = type.GetField(name, InstanceFlags)
+                        ?? type.GetField("m_" + char.ToUpperInvariant(name[0]) + name.Substring(1), InstanceFlags);
+            return field != null && field.FieldType == typeof(bool) ? field : null;
+        }
+
+        private static object GetPropertyValue(object target, string name) =>
+            target?.GetType().GetProperty(name, InstanceFlags)?.GetValue(target);
+
+        private static object GetFieldValue(object target, string name) =>
+            target?.GetType().GetField(name, InstanceFlags)?.GetValue(target);
+
+        private static float GetFloatProperty(object target, string name)
+        {
+            if (target == null) return 0;
+            var prop = target.GetType().GetProperty(name, InstanceFlags);
+            return prop != null ? (float)prop.GetValue(target) : 0;
+        }
+
+        private static void SetPropertyValue(object target, string name, object value)
+        {
+            if (target == null) return;
+            target.GetType().GetProperty(name, InstanceFlags)?.SetValue(target, value);
         }
     }
 }

@@ -61,17 +61,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             var ids = clips
                 .Where(clip => clip != null)
-                .Select(clip =>
-                {
-                    try
-                    {
-                        return GlobalObjectId.GetGlobalObjectIdSlow(clip).ToString();
-                    }
-                    catch
-                    {
-                        return "";
-                    }
-                })
+                .Select(clip => GetGlobalObjectIdString(clip))
                 .Where(id => !string.IsNullOrEmpty(id));
             return string.Join("|", ids);
         }
@@ -85,9 +75,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             var clips = new List<AnimationClip>();
             foreach (var idString in stored.Split('|'))
             {
-                if (!GlobalObjectId.TryParse(idString, out var globalObjectId))
-                    continue;
-                if (GlobalObjectId.GlobalObjectIdentifierToObjectSlow(globalObjectId) is AnimationClip clip && !clips.Contains(clip))
+                if (LoadFromGlobalObjectIdString(idString) is AnimationClip clip && !clips.Contains(clip))
                     clips.Add(clip);
             }
 
@@ -187,7 +175,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
             private static void OnSelectionChanged()
             {
-                var animatorRoot = ResolveAnimatorRootFromSelection();
+                var animatorRoot = ResolveAnimatorRoot(Selection.activeGameObject != null ? Selection.activeGameObject.transform : null);
                 var rootId = animatorRoot != null ? animatorRoot.GetInstanceID() : 0;
                 if (rootId != _snapshotRootId)
                     CaptureSnapshot();
@@ -280,21 +268,33 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                     return;
                 }
 
-                var animatorRoot = ResolveAnimatorRootFromSelection();
+                var animatorRoot = UpdateWatchedRootFromSelection();
+                if (animatorRoot == null)
+                    return;
+
+                var paths = CapturePaths(animatorRoot, out var transforms);
+                StoreSnapshot(animatorRoot, paths, transforms);
+            }
+
+            /// <summary>選択から監視ルートを決め直す。ルートが無ければスナップショットも破棄する。</summary>
+            private static Transform UpdateWatchedRootFromSelection()
+            {
+                var animatorRoot = ResolveAnimatorRoot(Selection.activeGameObject != null ? Selection.activeGameObject.transform : null);
                 WatchedRoot = animatorRoot;
                 if (animatorRoot == null)
-                {
                     ClearSnapshot();
-                    return;
-                }
+                return animatorRoot;
+            }
 
+            private static void StoreSnapshot(Transform animatorRoot, Dictionary<int, string> paths, List<Transform> transforms)
+            {
                 var rootId = animatorRoot.GetInstanceID();
                 if (rootId != _snapshotRootId)
                     GlobalObjectIdCache.Clear();
 
                 _snapshotRootId = rootId;
-                _pathSnapshot = CapturePaths(animatorRoot, out var transforms);
-                _objectIdsByPath = CaptureObjectIds(animatorRoot, transforms, _pathSnapshot);
+                _pathSnapshot = paths;
+                _objectIdsByPath = CaptureObjectIds(animatorRoot, transforms, paths);
             }
 
             private static int ResolvePaths()
@@ -302,31 +302,20 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 if (_skipNextResolve || _resolving || !HierarchyWatchEnabled)
                     return 0;
 
-                var animatorRoot = ResolveAnimatorRootFromSelection();
-                WatchedRoot = animatorRoot;
+                var animatorRoot = UpdateWatchedRootFromSelection();
                 if (animatorRoot == null)
-                {
-                    ClearSnapshot();
                     return 0;
-                }
 
-                var rootId = animatorRoot.GetInstanceID();
                 var current = CapturePaths(animatorRoot, out var transforms);
-                if (_pathSnapshot == null || _snapshotRootId != rootId)
+                if (_pathSnapshot == null || _snapshotRootId != animatorRoot.GetInstanceID())
                 {
-                    if (_snapshotRootId != rootId)
-                        GlobalObjectIdCache.Clear();
-                    _snapshotRootId = rootId;
-                    _pathSnapshot = current;
-                    _objectIdsByPath = CaptureObjectIds(animatorRoot, transforms, current);
+                    StoreSnapshot(animatorRoot, current, transforms);
                     return 0;
                 }
 
                 var rules = BuildPathRules(_pathSnapshot, current);
                 AddRulesForMissingObjectIds(rules, _objectIdsByPath, animatorRoot);
-                _snapshotRootId = rootId;
-                _pathSnapshot = current;
-                _objectIdsByPath = CaptureObjectIds(animatorRoot, transforms, current);
+                StoreSnapshot(animatorRoot, current, transforms);
                 if (rules.Count == 0)
                     return 0;
 
@@ -449,19 +438,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
             private static bool ClipContainsAnyPath(AnimationClip clip, HashSet<string> paths)
             {
-                foreach (var binding in AnimationUtility.GetCurveBindings(clip))
-                {
-                    if (paths.Contains(binding.path))
-                        return true;
-                }
-
-                foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
-                {
-                    if (paths.Contains(binding.path))
-                        return true;
-                }
-
-                return false;
+                return AllBindings(clip).Any(binding => paths.Contains(binding.path));
             }
 
             /// <summary>
@@ -553,16 +530,6 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
                     rules[missingPaths[i]] = newPath;
                 }
-            }
-
-            private static Transform ResolveAnimatorRootFromSelection()
-            {
-                var selected = Selection.activeGameObject;
-                if (selected == null)
-                    return null;
-
-                var animator = selected.GetComponentInParent<Animator>();
-                return animator != null ? animator.transform : null;
             }
 
             /// <summary>InstanceID → ルート基準パス。1 回の走査で全子孫のパスを作る。</summary>

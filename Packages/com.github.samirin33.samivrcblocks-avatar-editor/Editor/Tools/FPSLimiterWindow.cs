@@ -45,7 +45,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             SamirinEditorStyleHelper.DrawWithBlueBackground(() =>
             {
-                EditorGUILayout.HelpBox(
+                SamirinUi.Message(
                     "最高FPSを制限することができます！",
                     MessageType.Info);
 
@@ -79,7 +79,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 if (_targetFrameRate == -1)
                 {
                     SamirinEditorStyleHelper.DrawWithDefaultFont(() =>
-                        EditorGUILayout.HelpBox("現在: 無制限（-1）", MessageType.Info));
+                        SamirinUi.Message("現在: 無制限（-1）", MessageType.Info));
                 }
             }, new Rect(0, 0, position.width, position.height));
         }

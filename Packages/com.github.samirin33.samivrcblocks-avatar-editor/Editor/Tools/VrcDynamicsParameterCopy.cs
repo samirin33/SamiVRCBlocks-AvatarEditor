@@ -11,6 +11,7 @@ using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDK3.Dynamics.PhysBone.Components;
 #if SAMIVRCBLOCKS_VRCSDK_CONTACT_ADVANCED_PARAMS
 using AdvancedParameter = VRC.Dynamics.ContactReceiver.AdvancedParameter;
+using Samirin33.Editor;
 #endif
 
 namespace Samirin33.AvatarEditor.Tools.Editor
@@ -286,18 +287,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static void DrawPanel(List<(string name, AnimatorControllerParameterType type)> entries, string kind)
         {
             EditorGUILayout.Space(6f);
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
             EditorGUILayout.LabelField("Animation Parameter", EditorStyles.boldLabel);
 
             var controller = GetOpenAnimatorController();
             if (controller != null)
                 EditorGUILayout.LabelField("Animator", controller.name, EditorStyles.miniLabel);
             else
-                EditorGUILayout.HelpBox("Animator ウィンドウで Controller を開くと「追加」が使えます。", MessageType.Info);
+                SamirinUi.Message("Animator ウィンドウで Controller を開くと「追加」が使えます。", MessageType.Info);
 
             if (entries == null || entries.Count == 0)
             {
-                EditorGUILayout.HelpBox($"{kind} の Parameter が未設定です。", MessageType.Info);
+                SamirinUi.Message($"{kind} の Parameter が未設定です。", MessageType.Info);
                 EditorGUILayout.EndVertical();
                 return;
             }
@@ -313,12 +314,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("すべてコピー", EditorStyles.miniButton))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "すべてコピー", 28f))
                 CopyToClipboard(string.Join("\n", entries.Select(e => e.name)));
 
             using (new EditorGUI.DisabledScope(controller == null))
             {
-                if (GUILayout.Button("すべて追加", EditorStyles.miniButton))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Add, "すべて追加", 28f))
                     AddParameters(controller, entries);
             }
 
@@ -332,7 +333,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             EditorGUILayout.LabelField(type.ToString(), GUILayout.Width(48f));
             EditorGUILayout.SelectableLabel(name, EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
 
-            if (GUILayout.Button("Copy", EditorStyles.miniButton, GUILayout.Width(44f)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "コピー", 24f))
                 CopyToClipboard(name);
 
             using (new EditorGUI.DisabledScope(controller == null || alreadyExists))
@@ -374,49 +375,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
         }
 
-        private static AnimatorController GetOpenAnimatorController()
-        {
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            var typeNames = new[]
-            {
-                "UnityEditor.Graphs.AnimatorControllerTool, UnityEditor.Graphs",
-                "UnityEditor.AnimatorControllerWindow, UnityEditor",
-                "UnityEditor.AnimatorWindow, UnityEditor",
-            };
-
-            foreach (var typeName in typeNames)
-            {
-                var type = Type.GetType(typeName);
-                if (type == null) continue;
-
-                var windows = Resources.FindObjectsOfTypeAll(type);
-                for (var i = 0; i < windows.Length; i++)
-                {
-                    var window = windows[i];
-                    if (window == null) continue;
-                    var wt = window.GetType();
-
-                    var prop = wt.GetProperty("animatorController", flags) ?? wt.GetProperty("m_AnimatorController", flags);
-                    if (prop != null)
-                    {
-                        var value = prop.GetValue(window) as AnimatorController;
-                        if (value != null) return value;
-                    }
-
-                    var field = wt.GetField("animatorController", flags) ?? wt.GetField("m_AnimatorController", flags);
-                    if (field != null)
-                    {
-                        var value = field.GetValue(window) as AnimatorController;
-                        if (value != null) return value;
-                    }
-                }
-            }
-
-            if (Selection.activeObject is AnimatorController selected)
-                return selected;
-
-            return null;
-        }
+        private static AnimatorController GetOpenAnimatorController() =>
+            AnimatorGraphAccess.EditingController ?? Selection.activeObject as AnimatorController;
 
         private static void CopyToClipboard(string text)
         {

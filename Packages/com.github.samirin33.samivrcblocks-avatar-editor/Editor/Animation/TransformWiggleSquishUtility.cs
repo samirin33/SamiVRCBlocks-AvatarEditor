@@ -194,16 +194,14 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             float amplitude = GetAxis(settings.amplitude, axis);
             float phase = GetAxis(settings.timeOffset, axis);
-            float omega = Mathf.PI * 2f * settings.frequency;
-            float wave = amplitude * Mathf.Sin(omega * (time + phase));
+            float wave = amplitude * Mathf.Sin(Omega(settings) * (time + phase));
             if (settings.loop)
                 return wave + EvaluateNoise(settings, axis, time);
 
             if (HasSettled(settings, time))
                 return 0f;
 
-            float envelope = Mathf.Exp(-settings.damping * Mathf.Max(0f, time));
-            return wave * envelope + EvaluateNoise(settings, axis, time);
+            return wave * Envelope(settings, time) + EvaluateNoise(settings, axis, time);
         }
 
         public static float EvaluateDerivative(TransformWiggleSquishSettings settings, int axis, float time)
@@ -221,19 +219,21 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
             float amplitude = GetAxis(settings.amplitude, axis);
             float phase = GetAxis(settings.timeOffset, axis);
-            float omega = Mathf.PI * 2f * settings.frequency;
+            float omega = Omega(settings);
+            float angle = omega * (time + phase);
             if (settings.loop)
-                return amplitude * omega * Mathf.Cos(omega * (time + phase));
+                return amplitude * omega * Mathf.Cos(angle);
 
             if (HasSettled(settings, time))
                 return 0f;
 
-            float envelope = Mathf.Exp(-settings.damping * Mathf.Max(0f, time));
-            float angle = omega * (time + phase);
-            float sine = Mathf.Sin(angle);
-            float cosine = Mathf.Cos(angle);
-            return amplitude * envelope * (omega * cosine - settings.damping * sine);
+            return amplitude * Envelope(settings, time) * (omega * Mathf.Cos(angle) - settings.damping * Mathf.Sin(angle));
         }
+
+        private static float Omega(TransformWiggleSquishSettings settings) => Mathf.PI * 2f * settings.frequency;
+
+        private static float Envelope(TransformWiggleSquishSettings settings, float time) =>
+            Mathf.Exp(-settings.damping * Mathf.Max(0f, time));
 
         /// <summary>
         /// 全軸がベースへスナップし終える時刻。スナップしない場合は PositiveInfinity。
@@ -343,10 +343,11 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             clip.frameRate = settings.sampleRate;
             clip.legacy = false;
 
+            GetKeyTimeRange(clip, out float firstKeyTime, out float lastKeyTime);
             AnimationClipSettings clipSettings = AnimationUtility.GetAnimationClipSettings(clip);
             clipSettings.loopTime = settings.loop;
-            clipSettings.startTime = Mathf.Min(clipSettings.startTime, GetFirstKeyTime(clip));
-            clipSettings.stopTime = Mathf.Max(motionEnd, GetLastKeyTime(clip));
+            clipSettings.startTime = Mathf.Min(clipSettings.startTime, firstKeyTime);
+            clipSettings.stopTime = Mathf.Max(motionEnd, lastKeyTime);
             AnimationUtility.SetAnimationClipSettings(clip, clipSettings);
         }
 
@@ -357,20 +358,12 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
             string path = bindingPath ?? "";
             string[][] axes = AxesFor(mode);
-            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
-            for (int i = 0; i < bindings.Length; i++)
+            foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
             {
-                EditorCurveBinding binding = bindings[i];
-                if (binding.type != typeof(Transform) || binding.path != path)
-                    continue;
                 for (int axis = 0; axis < axes.Length; axis++)
                 {
-                    string[] names = axes[axis];
-                    for (int p = 0; p < names.Length; p++)
-                    {
-                        if (binding.propertyName == names[p])
-                            return true;
-                    }
+                    if (IsTransformBinding(binding, path, axes[axis]))
+                        return true;
                 }
             }
 
@@ -379,15 +372,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
         public static Transform FindAnimatorRoot(Transform target)
         {
-            Transform current = target;
-            while (current != null)
-            {
-                if (current.GetComponent<Animator>() != null)
-                    return current;
-                current = current.parent;
-            }
-
-            return target;
+            Animator animator = target != null ? target.GetComponentInParent<Animator>(true) : null;
+            return animator != null ? animator.transform : target;
         }
 
         /// <summary>
@@ -397,22 +383,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             if (target == null || root == null)
                 return null;
-            if (target == root)
-                return "";
-
-            var names = new List<string>();
-            Transform current = target;
-            while (current != null && current != root)
-            {
-                names.Add(current.name);
-                current = current.parent;
-            }
-
-            if (current != root)
-                return null;
-
-            names.Reverse();
-            return string.Join("/", names);
+            return AnimationClipBindingPathUtility.GetTransformPath(target, root);
         }
 
         public static bool IsHumanoidBone(Transform target, Transform root)
@@ -471,13 +442,13 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             float dt = t1 - t0;
             float minSpan = 1f / Mathf.Max(settings.sampleRate, 5f);
-            if (dt <= minSpan + 0.0000001f || times.Count >= MaxKeysPerCurve - 1 || HermiteError(settings, axis, t0, t1) <= tolerance)
+            float split = 0f;
+            if (dt <= minSpan + 0.0000001f || times.Count >= MaxKeysPerCurve - 1 || ProbeHermite(settings, axis, t0, t1, out split) <= tolerance)
             {
                 times.Add(t1);
                 return;
             }
 
-            float split = FindWorstHermiteTime(settings, axis, t0, t1);
             float margin = Mathf.Max(minSpan * 0.5f, dt * 0.15f);
             if (split <= t0 + margin || split >= t1 - margin)
                 split = (t0 + t1) * 0.5f;
@@ -494,31 +465,11 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return Mathf.Max(0.00001f, settings.optimizeTolerance * peak);
         }
 
-        private static float HermiteError(TransformWiggleSquishSettings settings, int axis, float t0, float t1)
+        /// <summary>区間端の値と傾きから作ったエルミート補間と実際の値の最大誤差、およびその時刻。</summary>
+        private static float ProbeHermite(TransformWiggleSquishSettings settings, int axis, float t0, float t1, out float worstTime)
         {
             float worst = 0f;
-            float dt = t1 - t0;
-            int probes = Mathf.Clamp(Mathf.CeilToInt(dt * settings.sampleRate), 8, 24);
-            float v0 = Evaluate(settings, axis, t0);
-            float v1 = Evaluate(settings, axis, t1);
-            float s0 = EvaluateDerivative(settings, axis, t0);
-            float s1 = EvaluateDerivative(settings, axis, t1);
-            for (int i = 1; i < probes; i++)
-            {
-                float u = i / (float)probes;
-                float time = Mathf.Lerp(t0, t1, u);
-                float error = Mathf.Abs(Hermite(u, v0, v1, s0, s1, dt) - Evaluate(settings, axis, time));
-                if (error > worst)
-                    worst = error;
-            }
-
-            return worst;
-        }
-
-        private static float FindWorstHermiteTime(TransformWiggleSquishSettings settings, int axis, float t0, float t1)
-        {
-            float worst = 0f;
-            float worstTime = (t0 + t1) * 0.5f;
+            worstTime = (t0 + t1) * 0.5f;
             float dt = t1 - t0;
             int probes = Mathf.Clamp(Mathf.CeilToInt(dt * settings.sampleRate), 8, 24);
             float v0 = Evaluate(settings, axis, t0);
@@ -537,7 +488,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 }
             }
 
-            return worstTime;
+            return worst;
         }
 
         private static float Hermite(float u, float v0, float v1, float slope0, float slope1, float dt)
@@ -629,8 +580,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 if (amplitude <= settings.settleThreshold)
                     continue;
 
-                float remaining = amplitude * Mathf.Exp(-settings.damping * Mathf.Max(0f, time));
-                if (remaining > settings.settleThreshold)
+                if (amplitude * Envelope(settings, time) > settings.settleThreshold)
                     return false;
             }
 
@@ -649,16 +599,11 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
         private static float EvaluateNoise(TransformWiggleSquishSettings settings, int axis, float time)
         {
-            float amount = settings.noiseStrength;
-            if (Mathf.Abs(amount) <= 0.0000001f)
+            if (!HasNoise(settings))
                 return 0f;
 
-            float unit = SampleUnitNoise(settings, axis, time);
-            if (settings.loop)
-                return amount * unit;
-
-            float envelope = Mathf.Exp(-settings.damping * Mathf.Max(0f, time));
-            return amount * unit * envelope;
+            float noise = settings.noiseStrength * SampleUnitNoise(settings, axis, time);
+            return settings.loop ? noise : noise * Envelope(settings, time);
         }
 
         private static float SampleUnitNoise(TransformWiggleSquishSettings settings, int axis, float time)
@@ -698,34 +643,22 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             }
         }
 
-        private static float GetFirstKeyTime(AnimationClip clip)
+        /// <summary>全 float カーブの最初と最後のキー時刻。キーが無ければ両方 0。</summary>
+        private static void GetKeyTimeRange(AnimationClip clip, out float first, out float last)
         {
-            float start = float.PositiveInfinity;
-            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
-            for (int i = 0; i < bindings.Length; i++)
+            first = float.PositiveInfinity;
+            last = 0f;
+            foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
             {
-                AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, bindings[i]);
+                AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, binding);
                 if (curve == null || curve.length == 0)
                     continue;
-                start = Mathf.Min(start, curve.keys[0].time);
+                first = Mathf.Min(first, curve[0].time);
+                last = Mathf.Max(last, curve[curve.length - 1].time);
             }
 
-            return float.IsPositiveInfinity(start) ? 0f : start;
-        }
-
-        private static float GetLastKeyTime(AnimationClip clip)
-        {
-            float end = 0f;
-            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
-            for (int i = 0; i < bindings.Length; i++)
-            {
-                AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, bindings[i]);
-                if (curve == null || curve.length == 0)
-                    continue;
-                end = Mathf.Max(end, curve.keys[curve.length - 1].time);
-            }
-
-            return end;
+            if (float.IsPositiveInfinity(first))
+                first = 0f;
         }
 
         private static string[][] AxesFor(TransformWiggleSquishMode mode)
@@ -753,32 +686,14 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                     continue;
 
                 found = true;
-                Keyframe[] curveKeys = curve.keys;
-                for (int k = 0; k < curveKeys.Length; k++)
+                foreach (Keyframe key in curve.keys)
                 {
-                    bool duplicate = false;
-                    for (int e = 0; e < keys.Count; e++)
-                    {
-                        if (Mathf.Abs(keys[e].time - curveKeys[k].time) < 0.00005f)
-                        {
-                            duplicate = true;
-                            break;
-                        }
-                    }
-
-                    if (!duplicate)
-                        keys.Add(curveKeys[k]);
+                    if (!keys.Exists(e => Mathf.Abs(e.time - key.time) < 0.00005f))
+                        keys.Add(key);
                 }
             }
 
-            if (!found)
-                return null;
-
-            keys.Sort((a, b) => a.time.CompareTo(b.time));
-            var combined = new AnimationCurve(keys.ToArray());
-            for (int i = 0; i < keys.Count; i++)
-                combined.MoveKey(i, keys[i]);
-            return combined;
+            return found ? CurveFromKeys(keys) : null;
         }
 
         private static AnimationCurve MergeOutsideKeys(AnimationCurve existing, AnimationCurve generated, float startTime, float endTime)
@@ -787,45 +702,40 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             var keys = new List<Keyframe>();
             if (existing != null)
             {
-                Keyframe[] existingKeys = existing.keys;
-                for (int i = 0; i < existingKeys.Length; i++)
+                foreach (Keyframe key in existing.keys)
                 {
-                    float time = existingKeys[i].time;
-                    if (time < startTime - edge || time > endTime + edge)
-                        keys.Add(existingKeys[i]);
+                    if (key.time < startTime - edge || key.time > endTime + edge)
+                        keys.Add(key);
                 }
             }
 
-            Keyframe[] generatedKeys = generated.keys;
-            for (int i = 0; i < generatedKeys.Length; i++)
-                keys.Add(generatedKeys[i]);
-
-            keys.Sort((a, b) => a.time.CompareTo(b.time));
-            var curve = new AnimationCurve(keys.ToArray());
-            for (int i = 0; i < keys.Count; i++)
-                curve.MoveKey(i, keys[i]);
-
+            keys.AddRange(generated.keys);
+            AnimationCurve curve = CurveFromKeys(keys);
             curve.preWrapMode = generated.preWrapMode;
             curve.postWrapMode = generated.postWrapMode;
             return curve;
         }
 
+        private static AnimationCurve CurveFromKeys(List<Keyframe> keys)
+        {
+            keys.Sort((a, b) => a.time.CompareTo(b.time));
+            var curve = new AnimationCurve(keys.ToArray());
+            for (int i = 0; i < keys.Count; i++)
+                curve.MoveKey(i, keys[i]);
+            return curve;
+        }
+
+        private static bool IsTransformBinding(EditorCurveBinding binding, string path, string[] properties)
+        {
+            return binding.type == typeof(Transform) && binding.path == path && Array.IndexOf(properties, binding.propertyName) >= 0;
+        }
+
         private static void RemoveCurves(AnimationClip clip, string path, string[] properties)
         {
-            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
-            for (int i = 0; i < bindings.Length; i++)
+            foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
             {
-                EditorCurveBinding binding = bindings[i];
-                if (binding.type != typeof(Transform) || binding.path != path)
-                    continue;
-
-                for (int p = 0; p < properties.Length; p++)
-                {
-                    if (binding.propertyName != properties[p])
-                        continue;
+                if (IsTransformBinding(binding, path, properties))
                     AnimationUtility.SetEditorCurve(clip, binding, null);
-                    break;
-                }
             }
         }
     }

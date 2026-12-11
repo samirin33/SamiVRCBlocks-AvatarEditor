@@ -71,8 +71,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                     continue;
 
                 curveCount++;
-                float first = curve.keys[0].time;
-                float last = curve.keys[curve.length - 1].time;
+                float first = curve[0].time;
+                float last = curve[curve.length - 1].time;
                 if (!any || first < startTime)
                     startTime = first;
                 if (!any || last > endTime)
@@ -98,13 +98,11 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return result;
             }
 
-            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
-            var changes = new List<CurveChange>();
+            var changes = new List<(EditorCurveBinding Binding, AnimationCurve Curve)>();
             int hiddenSkips = 0;
 
-            for (int i = 0; i < bindings.Length; i++)
+            foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
             {
-                EditorCurveBinding binding = bindings[i];
                 AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, binding);
                 if (curve == null)
                     continue;
@@ -119,7 +117,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                     continue;
                 }
 
-                changes.Add(new CurveChange(binding, built));
+                changes.Add((binding, built));
             }
 
             if (hiddenSkips > 0)
@@ -137,8 +135,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             int undoGroup = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName("ループキーを追加");
             Undo.RegisterCompleteObjectUndo(clip, "ループキーを追加");
-            for (int i = 0; i < changes.Count; i++)
-                AnimationUtility.SetEditorCurve(clip, changes[i].Binding, changes[i].Curve);
+            foreach (var change in changes)
+                AnimationUtility.SetEditorCurve(clip, change.Binding, change.Curve);
 
             AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
             if (enableLoopTime)
@@ -234,11 +232,11 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             }
             else if (!hasLeft)
             {
-                InsertLoopKey(edits, 0, 0f, end.value, end.outTangent, OutWeight(end), OutWeight(end), HasOutWeight(end));
+                edits.Insert(0, LoopEdit(0f, end.value, end.outTangent, OutWeight(end), OutWeight(end), HasOutWeight(end)));
             }
             else if (!hasRight)
             {
-                AppendLoopKey(edits, length, start.value, start.inTangent, InWeight(start), InWeight(start), HasInWeight(start));
+                edits.Add(LoopEdit(length, start.value, start.inTangent, InWeight(start), InWeight(start), HasInWeight(start)));
             }
             else if (!TryApplySplit(edits, start, end, length, out reason))
             {
@@ -254,24 +252,21 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             float hold = edits[edits.Count - 1].Keyframe.value;
             if (hasLeft)
             {
-                KeyEdit endEdit = edits[edits.Count - 1];
-                Keyframe key = endEdit.Keyframe;
-                key.outTangent = float.PositiveInfinity;
-                endEdit.Keyframe = key;
+                int last = edits.Count - 1;
+                KeyEdit endEdit = edits[last];
+                endEdit.Keyframe.outTangent = float.PositiveInfinity;
                 endEdit.RightMode = AnimationUtility.TangentMode.Constant;
-                endEdit.Broken = !TangentsMatch(key.inTangent, key.outTangent);
-                edits[edits.Count - 1] = endEdit;
+                endEdit.UpdateBroken();
+                edits[last] = endEdit;
                 edits.Add(ConstantEdit(length, hold));
             }
 
             if (hasRight)
             {
                 KeyEdit startEdit = edits[0];
-                Keyframe key = startEdit.Keyframe;
-                key.inTangent = float.PositiveInfinity;
-                startEdit.Keyframe = key;
+                startEdit.Keyframe.inTangent = float.PositiveInfinity;
                 startEdit.LeftMode = AnimationUtility.TangentMode.Constant;
-                startEdit.Broken = !TangentsMatch(key.inTangent, key.outTangent);
+                startEdit.UpdateBroken();
                 edits[0] = startEdit;
                 edits.Insert(0, ConstantEdit(0f, hold));
             }
@@ -309,81 +304,42 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return false;
             }
 
-            if (edits.Count == 1)
+            // キーが 1 つだけのときは終点と始点が同じ KeyEdit になり、Out → In の順で両側へ書く
+            int last = edits.Count - 1;
+            KeyEdit endEdit = edits[last];
+            if (TryOutHandle(left0, left1, seam, out float endOutTangent, out float endOutWeight))
             {
-                KeyEdit only = edits[0];
-                Keyframe key = only.Keyframe;
-                if (TryOutHandle(left0, left1, seam, out float endOutTangent, out float endOutWeight))
-                {
-                    key.outTangent = endOutTangent;
-                    key.outWeight = endOutWeight;
-                    key.weightedMode |= WeightedMode.Out;
-                    only.RightMode = AnimationUtility.TangentMode.Free;
-                }
-
-                if (TryInHandle(seam, right2, right3, out float startInTangent, out float startInWeight))
-                {
-                    key.inTangent = startInTangent;
-                    key.inWeight = startInWeight;
-                    key.weightedMode |= WeightedMode.In;
-                    only.LeftMode = AnimationUtility.TangentMode.Free;
-                }
-
-                only.Keyframe = key;
-                only.Broken = !TangentsMatch(key.inTangent, key.outTangent);
-                edits[0] = only;
+                endEdit.Keyframe.outTangent = endOutTangent;
+                endEdit.Keyframe.outWeight = endOutWeight;
+                endEdit.Keyframe.weightedMode |= WeightedMode.Out;
+                endEdit.RightMode = AnimationUtility.TangentMode.Free;
             }
-            else
+
+            endEdit.UpdateBroken();
+            edits[last] = endEdit;
+
+            KeyEdit startEdit = edits[0];
+            if (TryInHandle(seam, right2, right3, out float startInTangent, out float startInWeight))
             {
-                KeyEdit endEdit = edits[edits.Count - 1];
-                Keyframe endKey = endEdit.Keyframe;
-                if (TryOutHandle(left0, left1, seam, out float endOutTangent, out float endOutWeight))
-                {
-                    endKey.outTangent = endOutTangent;
-                    endKey.outWeight = endOutWeight;
-                    endKey.weightedMode |= WeightedMode.Out;
-                    endEdit.RightMode = AnimationUtility.TangentMode.Free;
-                }
-
-                endEdit.Keyframe = endKey;
-                endEdit.Broken = !TangentsMatch(endKey.inTangent, endKey.outTangent);
-                edits[edits.Count - 1] = endEdit;
-
-                KeyEdit startEdit = edits[0];
-                Keyframe startKey = startEdit.Keyframe;
-                if (TryInHandle(seam, right2, right3, out float startInTangent, out float startInWeight))
-                {
-                    startKey.inTangent = startInTangent;
-                    startKey.inWeight = startInWeight;
-                    startKey.weightedMode |= WeightedMode.In;
-                    startEdit.LeftMode = AnimationUtility.TangentMode.Free;
-                }
-
-                startEdit.Keyframe = startKey;
-                startEdit.Broken = !TangentsMatch(startKey.inTangent, startKey.outTangent);
-                edits[0] = startEdit;
+                startEdit.Keyframe.inTangent = startInTangent;
+                startEdit.Keyframe.inWeight = startInWeight;
+                startEdit.Keyframe.weightedMode |= WeightedMode.In;
+                startEdit.LeftMode = AnimationUtility.TangentMode.Free;
             }
+
+            startEdit.UpdateBroken();
+            edits[0] = startEdit;
 
             float seamInWeight = InHandleWeight(left0, left2, seam);
             float seamOutWeight = OutHandleWeight(seam, right1, right3);
-            InsertLoopKey(edits, 0, 0f, seam.y, tangent, seamInWeight, seamOutWeight, true);
-            AppendLoopKey(edits, length, seam.y, tangent, seamInWeight, seamOutWeight, true);
+            edits.Insert(0, LoopEdit(0f, seam.y, tangent, seamInWeight, seamOutWeight, true));
+            edits.Add(LoopEdit(length, seam.y, tangent, seamInWeight, seamOutWeight, true));
             return true;
-        }
-
-        static void InsertLoopKey(List<KeyEdit> edits, int index, float time, float value, float tangent, float inWeight, float outWeight, bool weighted)
-        {
-            edits.Insert(index, LoopEdit(time, value, tangent, inWeight, outWeight, weighted));
-        }
-
-        static void AppendLoopKey(List<KeyEdit> edits, float time, float value, float tangent, float inWeight, float outWeight, bool weighted)
-        {
-            edits.Add(LoopEdit(time, value, tangent, inWeight, outWeight, weighted));
         }
 
         static KeyEdit Capture(AnimationCurve curve, int index)
         {
-            Keyframe key = curve.keys[index];
+            Keyframe key = curve[index];
             var left = AnimationUtility.GetKeyLeftTangentMode(curve, index);
             var right = AnimationUtility.GetKeyRightTangentMode(curve, index);
             bool broken = AnimationUtility.GetKeyBroken(curve, index);
@@ -456,34 +412,15 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return curve;
         }
 
-        static float OutWeight(Keyframe key)
-        {
-            if (HasOutWeight(key))
-                return Mathf.Clamp(key.outWeight, WeightMin, 1f);
-            return DefaultWeight;
-        }
+        static float OutWeight(Keyframe key) => HasOutWeight(key) ? Mathf.Clamp(key.outWeight, WeightMin, 1f) : DefaultWeight;
 
-        static float InWeight(Keyframe key)
-        {
-            if (HasInWeight(key))
-                return Mathf.Clamp(key.inWeight, WeightMin, 1f);
-            return DefaultWeight;
-        }
+        static float InWeight(Keyframe key) => HasInWeight(key) ? Mathf.Clamp(key.inWeight, WeightMin, 1f) : DefaultWeight;
 
-        static bool HasOutWeight(Keyframe key)
-        {
-            return (key.weightedMode & WeightedMode.Out) != 0;
-        }
+        static bool HasOutWeight(Keyframe key) => (key.weightedMode & WeightedMode.Out) != 0;
 
-        static bool HasInWeight(Keyframe key)
-        {
-            return (key.weightedMode & WeightedMode.In) != 0;
-        }
+        static bool HasInWeight(Keyframe key) => (key.weightedMode & WeightedMode.In) != 0;
 
-        static bool IsSteppedTangent(float tangent)
-        {
-            return float.IsInfinity(tangent);
-        }
+        static bool IsSteppedTangent(float tangent) => float.IsInfinity(tangent);
 
         static bool TangentsMatch(float a, float b)
         {
@@ -631,18 +568,6 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return binding.path + " / " + binding.propertyName;
         }
 
-        struct CurveChange
-        {
-            public EditorCurveBinding Binding;
-            public AnimationCurve Curve;
-
-            public CurveChange(EditorCurveBinding binding, AnimationCurve curve)
-            {
-                Binding = binding;
-                Curve = curve;
-            }
-        }
-
         struct KeyEdit
         {
             public Keyframe Keyframe;
@@ -657,6 +582,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 RightMode = rightMode;
                 Broken = broken;
             }
+
+            public void UpdateBroken() => Broken = !TangentsMatch(Keyframe.inTangent, Keyframe.outTangent);
         }
     }
 }

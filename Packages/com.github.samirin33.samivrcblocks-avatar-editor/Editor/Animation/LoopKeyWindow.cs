@@ -21,9 +21,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         [MenuItem("SBAvatarEditor/Animation/Loop Key", false, 7)]
         public static void Open()
         {
-            var window = GetWindow<LoopKeyWindow>(false, "ループキー", true);
-            window.minSize = new Vector2(420f, 360f);
-            window.Show();
+            GetWindow<LoopKeyWindow>(false, "ループキー", true).Show();
         }
 
         void OnEnable()
@@ -45,7 +43,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
             EditorGUILayout.Space(4);
-            EditorGUILayout.HelpBox(
+            SamirinUi.Message(
                 "終点から始点へ戻るベジエの継ぎ目を、指定した長さの最初と最後のフレームへ同じ値・同じ接線で置きます。長さより後のキーは削除し、長さより前の最後のキーを終点にします。",
                 MessageType.Info);
 
@@ -58,24 +56,22 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             }
 
             if (clip == null)
-            {
-                EditorGUILayout.HelpBox("Animation ウィンドウでクリップを開いてください。", MessageType.Warning);
-                EditorGUILayout.EndScrollView();
-                return;
-            }
+                SamirinUi.Message("Animation ウィンドウでクリップを開いてください。", MessageType.Warning);
+            else if (!LoopKeyUtility.IsEditable(clip, out string blocked))
+                SamirinUi.Message(blocked, MessageType.Warning);
+            else
+                DrawEditor(clip);
 
-            if (!LoopKeyUtility.IsEditable(clip, out string blocked))
-            {
-                EditorGUILayout.HelpBox(blocked, MessageType.Warning);
-                EditorGUILayout.EndScrollView();
-                return;
-            }
+            EditorGUILayout.EndScrollView();
+        }
 
+        void DrawEditor(AnimationClip clip)
+        {
+            float frameRate = FrameRateOf(clip);
             EditorGUILayout.Space(6);
-            DrawSpan(clip);
+            DrawSpan(clip, frameRate);
 
             EditorGUILayout.Space(8);
-            float frameRate = FrameRateOf(clip);
             EditorGUILayout.LabelField("フレームレート", frameRate.ToString("0.###") + " fps");
 
             EditorGUI.BeginChangeCheck();
@@ -91,18 +87,16 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             _enableLoopTime = EditorGUILayout.Toggle("Loop Time を有効にする", _enableLoopTime);
 
             EditorGUILayout.Space(8);
-            if (GUILayout.Button("ループキーを追加", GUILayout.Height(28f)))
+            if (SamirinUi.IconLabelButton(SamirinUi.Icons.Apply, "ループキーを追加", "ループキーを追加", GUILayout.Height(28f)))
                 Apply(clip);
 
             if (!string.IsNullOrEmpty(_status))
             {
                 EditorGUILayout.Space(6);
-                EditorGUILayout.HelpBox(_status, _statusType);
+                SamirinUi.Message(_status, _statusType);
                 for (int i = 0; i < _details.Length; i++)
                     EditorGUILayout.LabelField(_details[i], EditorStyles.wordWrappedMiniLabel);
             }
-
-            EditorGUILayout.EndScrollView();
         }
 
         void TrackClip(AnimationClip clip)
@@ -113,31 +107,16 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             _trackedClip = clip;
             _status = "";
             _details = System.Array.Empty<string>();
-            if (clip == null)
-            {
-                _length = 1f;
-                return;
-            }
-
-            _length = clip.length > LoopKeyUtility.TimeEpsilon ? clip.length : 1f;
+            _length = clip != null && clip.length > LoopKeyUtility.TimeEpsilon ? clip.length : 1f;
         }
 
-        static void DrawSpan(AnimationClip clip)
+        static void DrawSpan(AnimationClip clip, float frameRate)
         {
-            float frameRate = FrameRateOf(clip);
             EditorGUILayout.LabelField("現在の長さ", FormatTime(clip.length, frameRate));
-            if (LoopKeyUtility.TryGetKeyframeSpan(clip, out float start, out float end, out int curveCount))
-            {
-                EditorGUILayout.LabelField("始点", FormatTime(start, frameRate));
-                EditorGUILayout.LabelField("終点", FormatTime(end, frameRate));
-                EditorGUILayout.LabelField("フロートカーブ", curveCount + " 本");
-            }
-            else
-            {
-                EditorGUILayout.LabelField("始点", "—");
-                EditorGUILayout.LabelField("終点", "—");
-                EditorGUILayout.LabelField("フロートカーブ", "0 本");
-            }
+            bool hasKeys = LoopKeyUtility.TryGetKeyframeSpan(clip, out float start, out float end, out int curveCount);
+            EditorGUILayout.LabelField("始点", hasKeys ? FormatTime(start, frameRate) : "—");
+            EditorGUILayout.LabelField("終点", hasKeys ? FormatTime(end, frameRate) : "—");
+            EditorGUILayout.LabelField("フロートカーブ", curveCount + " 本");
         }
 
         static float FrameRateOf(AnimationClip clip)

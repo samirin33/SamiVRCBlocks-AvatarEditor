@@ -35,7 +35,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         private bool[] _selection;
         private Vector2 _listScroll;
 
-        private void AutoSyncFromAnimation()
+        private void SyncFromAnimationWindow()
         {
             if (AnimationWindowHelper.TryGetAnimationWindowStateUnfocused(out var root, out var clip, out var time))
             {
@@ -43,12 +43,16 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 _pathRoot = root;
                 _keyTime = Mathf.Max(0f, time);
             }
-            else if (AnimationWindowHelper.TryGetAnimationWindowState(out var root2, out var clip2))
+            else if (AnimationWindowHelper.TryGetAnimationWindowState(out root, out clip))
             {
-                _clip = clip2;
-                _pathRoot = root2;
+                _clip = clip;
+                _pathRoot = root;
             }
+        }
 
+        private void AutoSyncFromAnimation()
+        {
+            SyncFromAnimationWindow();
             if (_clip == null && Selection.activeObject is AnimationClip selClip) _clip = selClip;
             if (_pathRoot == null) _pathRoot = Selection.activeGameObject;
             if (_pathRoot == null) _pathRoot = FindSceneRootForSkinned(_skinned);
@@ -66,8 +70,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private static GameObject FindSceneRootForSkinned(SkinnedMeshRenderer smr)
         {
-            if (smr == null) return null;
-            return smr.transform.root.gameObject;
+            return smr != null ? smr.transform.root.gameObject : null;
         }
 
         private void EnsureSelectionArraySize()
@@ -96,14 +99,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             _clip = (AnimationClip)EditorGUILayout.ObjectField("アニメーションクリップ", _clip, typeof(AnimationClip), false);
             if (GUILayout.Button("Animation/選択から", GUILayout.MaxWidth(120)))
             {
-                if (AnimationWindowHelper.TryGetAnimationWindowStateUnfocused(out var r, out var c, out var t))
-                {
-                    _clip = c; _pathRoot = r; _keyTime = Mathf.Max(0f, t);
-                }
-                else if (AnimationWindowHelper.TryGetAnimationWindowState(out r, out c))
-                {
-                    _clip = c; _pathRoot = r;
-                }
+                SyncFromAnimationWindow();
                 if (Selection.activeObject is AnimationClip sel) _clip = sel;
             }
             EditorGUILayout.EndHorizontal();
@@ -114,7 +110,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             if (_skinned != null) EnsureSelectionArraySize();
 
             if (_pathRoot == null) _pathRoot = FindSceneRootForSkinned(_skinned);
-            if (_pathRoot == null) EditorGUILayout.HelpBox("パス用ルートを指定するか、SkinnedMeshRenderer を先に割り当ててください（ルート推定に使用）。", MessageType.Info);
+            if (_pathRoot == null) SamirinUi.Message("パス用ルートを指定するか、SkinnedMeshRenderer を先に割り当ててください（ルート推定に使用）。", MessageType.Info);
 
             EditorGUILayout.Space(4);
             _usePlayheadTime = EditorGUILayout.ToggleLeft("Animation ウィンドウの再生ヘッド時刻で打鍵", _usePlayheadTime);
@@ -122,44 +118,33 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             {
                 _keyTime = EditorGUILayout.FloatField("手動: キーを打つ時刻 (秒)", _keyTime);
             }
-            if (_usePlayheadTime)
-            {
-                if (AnimationWindowHelper.TryGetAnimationWindowStateUnfocused(out _, out _, out var t))
-                {
-                    EditorGUILayout.HelpBox($"打鍵時刻: 約 {t:0.000} 秒（Animation ウィンドウの再生ヘッド）", MessageType.Info);
-                }
-            }
+            if (_usePlayheadTime && AnimationWindowHelper.TryGetAnimationWindowStateUnfocused(out _, out _, out var t))
+                SamirinUi.Message($"打鍵時刻: 約 {t:0.000} 秒（Animation ウィンドウの再生ヘッド）", MessageType.Info);
 
             EditorGUILayout.Space(6);
             if (_skinned == null || _skinned.sharedMesh == null)
             {
-                EditorGUILayout.HelpBox("有効な SkinnedMeshRenderer（共有メッシュあり）を指定してください。", MessageType.Warning);
+                SamirinUi.Message("有効な SkinnedMeshRenderer（共有メッシュあり）を指定してください。", MessageType.Warning);
                 return;
             }
 
             int blendCount = _skinned.sharedMesh.blendShapeCount;
-            if (blendCount == 0) { EditorGUILayout.HelpBox("このメッシュにブレンドシェイプがありません。", MessageType.Info); return; }
+            if (blendCount == 0) { SamirinUi.Message("このメッシュにブレンドシェイプがありません。", MessageType.Info); return; }
 
             DrawSearchAndToggles(blendCount);
 
             EditorGUILayout.Space(6);
-            if (GUILayout.Button("ブレンドシェイプをクリップにキー追加", GUILayout.Height(28)))
-            {
+            if (SamirinUi.IconLabelButton(SamirinUi.Icons.Apply, "ブレンドシェイプをクリップにキー追加", "ブレンドシェイプをクリップにキー追加", GUILayout.Height(28)))
                 ApplyAddKeys();
-            }
         }
 
         private void DrawSearchAndToggles(int blendCount)
         {
             _search = EditorGUILayout.TextField("絞り込み（名前）", _search);
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("全選択")) { for (int i = 0; i < blendCount; i++) if (PassesFilter(i)) _selection[i] = true; _allSelected = true; }
-            if (GUILayout.Button("全解除")) { for (int i = 0; i < blendCount; i++) if (PassesFilter(i)) _selection[i] = false; _allSelected = false; }
-            if (GUILayout.Button("表示中のみ反転"))
-            {
-                for (int i = 0; i < blendCount; i++) if (PassesFilter(i)) _selection[i] = !_selection[i];
-                _allSelected = false;
-            }
+            if (SamirinUi.IconButton(null, "全選択", 24f, "☑")) { SetVisibleSelection(blendCount, _ => true); _allSelected = true; }
+            if (SamirinUi.IconButton(null, "全解除", 24f, "☐")) { SetVisibleSelection(blendCount, _ => false); _allSelected = false; }
+            if (SamirinUi.IconButton(null, "表示中のみ反転", 24f, "⇄")) { SetVisibleSelection(blendCount, s => !s); _allSelected = false; }
             EditorGUILayout.EndHorizontal();
 
             _listScroll = EditorGUILayout.BeginScrollView(_listScroll, GUILayout.MinHeight(160), GUILayout.ExpandHeight(true));
@@ -170,6 +155,12 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 _selection[i] = EditorGUILayout.ToggleLeft($"[{i}]  {name}", _selection[i]);
             }
             EditorGUILayout.EndScrollView();
+        }
+
+        private void SetVisibleSelection(int blendCount, Func<bool, bool> next)
+        {
+            for (int i = 0; i < blendCount; i++)
+                if (PassesFilter(i)) _selection[i] = next(_selection[i]);
         }
 
         private bool PassesFilter(int index)
@@ -200,10 +191,10 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             string relativePath = AnimationUtility.CalculateTransformPath(_skinned.transform, rootT);
             if (string.IsNullOrEmpty(relativePath) && _skinned.transform == rootT) relativePath = "";
 
-            float t;
-            if (_usePlayheadTime && AnimationWindowHelper.TryGetAnimationWindowStateUnfocused(out _, out var stateClip, out var head) && stateClip == _clip) t = head;
-            else t = _keyTime;
-            t = SafeClipTime(_clip, t);
+            float t = SafeClipTime(_clip,
+                _usePlayheadTime && AnimationWindowHelper.TryGetAnimationWindowStateUnfocused(out _, out var stateClip, out var head) && stateClip == _clip
+                    ? head
+                    : _keyTime);
 
             Undo.RegisterCompleteObjectUndo(_clip, "Add BlendShape Keys");
             int added = 0;
@@ -239,8 +230,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private static void AddOrMergeFloatKey(AnimationClip clip, EditorCurveBinding binding, float time, float value)
         {
-            var curve = AnimationUtility.GetEditorCurve(clip, binding);
-            if (curve == null) curve = new AnimationCurve();
+            var curve = AnimationUtility.GetEditorCurve(clip, binding) ?? new AnimationCurve();
             int idx = -1;
             for (int k = 0; k < curve.length; k++) if (Mathf.Approximately(curve[k].time, time)) { idx = k; break; }
             if (idx >= 0)

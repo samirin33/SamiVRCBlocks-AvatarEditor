@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Reflection;
@@ -7,6 +8,7 @@ using UnityEditor.ShortcutManagement;
 using UnityEditorInternal;
 using UnityEngine;
 using Samirin33.AvatarEditor.Animation.Editor;
+using Object = UnityEngine.Object;
 using AnimatorController = UnityEditor.Animations.AnimatorController;
 
 namespace Samirin33.AvatarEditor.Tools.Editor
@@ -20,6 +22,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private const string MenuPathConvergeToLast = "SBAvatarEditor/Animator Binding/新しいトランジションを作成、最後に収束";
         private const string MenuPathDivergeFromFirst = "SBAvatarEditor/Animator Binding/新しいトランジションを作成、最初から拡散";
         private const string MenuPathNewStateAtCenter = "SBAvatarEditor/Animator Binding/新しいステートを作成";
+
+        private const string SameAssetDestinationWarning = "[AnimatorBinding] 遷移先は同じ Animator Controller アセット上である必要があります。";
 
         /// <summary>ショートカット ID（<see cref="ShortcutManager"/> / 設定画面と共通）。</summary>
         public static class ShortcutIds
@@ -35,229 +39,67 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             public const string NewStateAtCursor = "Samirin Animator Tools/New State At Screen Center";
         }
 
-        [Shortcut(ShortcutIds.MergedCopy, KeyCode.C, ShortcutModifiers.Alt)]
-        public static void ShortcutMergedCopy()
+        /// <summary>ステート名変更ウィンドウの入力中は Animator のショートカットを無視する。</summary>
+        private static void RunUnlessRenaming(Action action)
         {
-            AnimatorTransitionMultiCopy.PerformMergedCopyFromSelection();
+            if (!AnimatorStateRenameWindow.IsOpen)
+                action();
         }
+
+        [Shortcut(ShortcutIds.MergedCopy, KeyCode.C, ShortcutModifiers.Alt)]
+        public static void ShortcutMergedCopy() =>
+            RunUnlessRenaming(AnimatorTransitionMultiCopy.PerformMergedCopyFromSelection);
 
         [Shortcut(ShortcutIds.MergedPasteOverwrite, KeyCode.V, ShortcutModifiers.Alt)]
-        public static void ShortcutMergedPasteOverwrite()
-        {
-            AnimatorTransitionMultiCopy.PerformMergedPasteOverwriteFromSelection();
-        }
+        public static void ShortcutMergedPasteOverwrite() =>
+            RunUnlessRenaming(AnimatorTransitionMultiCopy.PerformMergedPasteOverwriteFromSelection);
 
         [Shortcut(ShortcutIds.MergedPasteAdditive, KeyCode.A, ShortcutModifiers.Alt)]
-        public static void ShortcutMergedPasteAdditive()
-        {
-            AnimatorTransitionMultiCopy.PerformMergedPasteAdditiveFromSelection();
-        }
+        public static void ShortcutMergedPasteAdditive() =>
+            RunUnlessRenaming(AnimatorTransitionMultiCopy.PerformMergedPasteAdditiveFromSelection);
 
-        /// <summary>
-        /// 現在の選択に含まれる他のすべての <see cref="AnimatorState"/> から
-        /// <paramref name="destinationState"/> へ通常トランジションを追加する（収束）。
-        /// 遷移先は選択集合に含まれていてもよい（その場合は遷移元から除外される）。
-        /// </summary>
-        public static bool TryAddConvergenceTransitionsFromSelectionToState(AnimatorState destinationState)
-        {
-            if (destinationState == null)
-                return false;
-
-            var destPath = AssetDatabase.GetAssetPath(destinationState);
-            if (string.IsNullOrEmpty(destPath))
-                return false;
-
-            var states = CollectAnimatorStatesInSelectionOrder();
-            var sources = new List<AnimatorState>();
-            foreach (var s in states)
-            {
-                if (s == null || ReferenceEquals(s, destinationState))
-                    continue;
-                if (AssetDatabase.GetAssetPath(s) != destPath)
-                    continue;
-                sources.Add(s);
-            }
-
-            if (sources.Count == 0)
-            {
-                Debug.LogWarning(
-                    "[AnimatorBinding] 収束元になる AnimatorState が選択にありません（遷移先と別のステートを1つ以上選択してください）。");
-                return false;
-            }
-
-            if (!ValidateSameController(sources, out var controller))
-                return false;
-
-            if (AssetDatabase.GetAssetPath(sources[0]) != destPath)
-            {
-                Debug.LogWarning("[AnimatorBinding] 遷移先と遷移元は同一の Animator Controller 上である必要があります。");
-                return false;
-            }
-
-            Undo.RegisterCompleteObjectUndo(controller, "Create Transitions (Converge To Picked State)");
-            var added = 0;
-            foreach (var from in sources)
-            {
-                if (ReferenceEquals(from, destinationState))
-                    continue;
-                try
-                {
-                    var tr = from.AddTransition(destinationState);
-                    AnimatorDefaultSetting.ApplyDefaultsToTransitionFromScript(tr);
-                    added++;
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogException(ex);
-                }
-            }
-
-            if (added > 0)
-            {
-                EditorUtility.SetDirty(controller);
-                RepaintAnimatorControllerGraph(controller);
-            }
-            else
-                Debug.Log("[AnimatorBinding] 収束用に追加したトランジションはありませんでした。");
-
-            return true;
-        }
-
-        /// <summary>
-        /// 選択中の各 <see cref="AnimatorState"/> から <paramref name="destinationStateMachine"/> へ遷移を追加する（収束）。
-        /// </summary>
-        public static bool TryAddConvergenceTransitionsFromSelectionToStateMachine(AnimatorStateMachine destinationStateMachine)
-        {
-            if (destinationStateMachine == null)
-                return false;
-
-            var destPath = AssetDatabase.GetAssetPath(destinationStateMachine);
-            if (string.IsNullOrEmpty(destPath))
-                return false;
-
-            var states = CollectAnimatorStatesInSelectionOrder();
-            var sources = new List<AnimatorState>();
-            foreach (var s in states)
-            {
-                if (s == null)
-                    continue;
-                if (AssetDatabase.GetAssetPath(s) != destPath)
-                    continue;
-                sources.Add(s);
-            }
-
-            if (sources.Count == 0)
-            {
-                Debug.LogWarning(
-                    "[AnimatorBinding] 収束元になる AnimatorState が選択にありません（遷移元のステートを1つ以上選択してください）。");
-                return false;
-            }
-
-            if (!ValidateSameController(sources, out var controller))
-                return false;
-
-            if (AssetDatabase.GetAssetPath(sources[0]) != destPath)
-            {
-                Debug.LogWarning("[AnimatorBinding] 遷移先と遷移元は同一の Animator Controller 上である必要があります。");
-                return false;
-            }
-
-            Undo.RegisterCompleteObjectUndo(controller, "Create Transitions (Converge To SubStateMachine)");
-            var added = 0;
-            foreach (var from in sources)
-            {
-                try
-                {
-                    var tr = from.AddTransition(destinationStateMachine);
-                    AnimatorDefaultSetting.ApplyDefaultsToTransitionFromScript(tr);
-                    added++;
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogException(ex);
-                }
-            }
-
-            if (added > 0)
-            {
-                EditorUtility.SetDirty(controller);
-                RepaintAnimatorControllerGraph(controller);
-            }
-            else
-                Debug.Log("[AnimatorBinding] 収束用に追加したトランジションはありませんでした。");
-
-            return true;
-        }
-
-        /// <summary>
-        /// 最後に選択したステートへ収束（複数）／1件なら Make Transition モード。
-        /// </summary>
+        /// <summary>最後に選択したステートへ収束（複数）／1件なら Make Transition モード。</summary>
         [Shortcut(ShortcutIds.NewTransitionConvergeToLast, KeyCode.M, ShortcutModifiers.Alt)]
-        public static void ShortcutNewTransitionConvergeToLast()
-        {
-            TryNewTransitionConvergeToLast();
-        }
+        public static void ShortcutNewTransitionConvergeToLast() =>
+            RunUnlessRenaming(() => TryNewTransitionConvergeToLast());
 
-        /// <summary>
-        /// 最初に選択したステートから拡散（複数）／1件なら Make Transition モード。
-        /// </summary>
+        /// <summary>最初に選択したステートから拡散（複数）／1件なら Make Transition モード。</summary>
         [Shortcut(ShortcutIds.NewTransitionDivergeFromFirst, KeyCode.T)]
-        public static void ShortcutNewTransitionDivergeFromFirst()
-        {
-            TryNewTransitionDivergeFromFirst();
-        }
+        public static void ShortcutNewTransitionDivergeFromFirst() =>
+            RunUnlessRenaming(() => TryNewTransitionDivergeFromFirst());
 
-        /// <summary>
-        /// Animator グラフ上の表示中心（取得不能時は選択付近）に新規ステートを作成。
-        /// </summary>
+        /// <summary>Animator グラフ上の表示中心（取得不能時は選択付近）に新規ステートを作成。</summary>
         [Shortcut(ShortcutIds.NewStateAtCursor, KeyCode.N, ShortcutModifiers.Alt)]
-        public static void ShortcutNewStateAtCursor()
-        {
-            TryCreateNewStateAtCursor();
-        }
+        public static void ShortcutNewStateAtCursor() =>
+            RunUnlessRenaming(() => TryCreateNewStateAtCursor());
 
         /// <summary>
         /// 選択が1つのときは Make Transition（矢印がカーソルについて次のクリックで確定）。2つ以上なら最後のステートへ収束するトランジションを追加。
         /// </summary>
-        public static bool TryNewTransitionConvergeToLast()
-        {
-            var objs = Selection.objects;
-            if (objs != null && objs.Length >= 2 && TryAddTransitionsConvergeToLastFromSelectionObjects())
-                return true;
-
-            var states = CollectAnimatorStatesInSelectionOrder();
-            if (states.Count == 0)
-            {
-                if (AnimatorAnyStateGraphSelectionHelper.TryGetAnyStateHostStateMachine(out var anySm))
-                    return AnimatorTransitionPickSession.BeginFromAnyState(anySm);
-
-                Debug.LogWarning("[AnimatorBinding] AnimatorState か Any State を選択してください。");
-                return false;
-            }
-
-            if (TryPickDestinationModeIfSingleStateOnly(states))
-                return true;
-
-            if (states.Count >= 2)
-                return TryAddTransitionsConvergeToLastForStatesOnly(states);
-
-            return false;
-        }
+        public static bool TryNewTransitionConvergeToLast() =>
+            TryNewTransition(TryAddTransitionsConvergeToLastFromSelectionObjects, TryAddTransitionsConvergeToLastForStatesOnly);
 
         /// <summary>
         /// 選択が1つのときは <see cref="TryNewTransitionConvergeToLast"/> と同じく遷移先選択モード。
         /// 2つ以上で先頭が <see cref="AnimatorState"/> なら先頭から他へ通常トランジションを拡散。
         /// 先頭が Any State グラフノードなら、そのホストの Any State から 2 番目以降へ <see cref="AnimatorStateMachine.AddAnyStateTransition"/> で拡散。
         /// </summary>
-        public static bool TryNewTransitionDivergeFromFirst()
+        public static bool TryNewTransitionDivergeFromFirst() =>
+            TryNewTransition(TryAddTransitionsDivergeFromFirstFromSelectionObjects, TryAddTransitionsDivergeFromFirstForStatesOnly);
+
+        private static bool TryNewTransition(
+            Func<Object[], bool> tryFromSelectionObjects,
+            Func<IReadOnlyList<AnimatorState>, bool> tryForStatesOnly)
         {
             var objs = Selection.objects;
-            if (objs != null && objs.Length >= 2 && TryAddTransitionsDivergeFromFirstFromSelectionObjects())
+            if (objs != null && objs.Length >= 2 && tryFromSelectionObjects(objs))
                 return true;
 
             var states = CollectAnimatorStatesInSelectionOrder();
             if (states.Count == 0)
             {
+                if (AnimatorGraphAccess.TryBeginTransitionDragFromSelectedSpecialNode())
+                    return true;
                 if (AnimatorAnyStateGraphSelectionHelper.TryGetAnyStateHostStateMachine(out var anySm))
                     return AnimatorTransitionPickSession.BeginFromAnyState(anySm);
 
@@ -265,20 +107,11 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return false;
             }
 
-            if (TryPickDestinationModeIfSingleStateOnly(states))
-                return true;
+            // 収束・拡散のどちらでも、単一ステート選択時は同じ「遷移先を次に選ぶ」モードに入る
+            if (states.Count == 1)
+                return AnimatorMakeTransitionModeInternal.TryEnterMakeTransitionPickMode(states[0]);
 
-            if (states.Count >= 2)
-                return TryAddTransitionsDivergeFromFirstForStatesOnly(states);
-
-            return false;
-        }
-
-        /// <summary>収束・拡散のどちらのショートカットでも、単一ステート選択時は同じ「遷移先を次に選ぶ」モードに入る。</summary>
-        private static bool TryPickDestinationModeIfSingleStateOnly(IReadOnlyList<AnimatorState> states)
-        {
-            if (states.Count != 1) return false;
-            return AnimatorMakeTransitionModeInternal.TryEnterMakeTransitionPickMode(states[0]);
+            return tryForStatesOnly(states);
         }
 
         private static List<AnimatorState> CollectAnimatorStatesInSelectionOrder()
@@ -288,9 +121,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             void TryAdd(Object o)
             {
-                if (o is not AnimatorState st) return;
-                if (!seen.Add(st.GetInstanceID())) return;
-                list.Add(st);
+                if (o is AnimatorState st && seen.Add(st.GetInstanceID()))
+                    list.Add(st);
             }
 
             foreach (var o in Selection.objects)
@@ -299,21 +131,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             foreach (var id in Selection.instanceIDs)
                 TryAdd(EditorUtility.InstanceIDToObject(id));
 
-            if (list.Count == 0 && Selection.activeObject is AnimatorState active && seen.Add(active.GetInstanceID()))
-                list.Add(active);
+            if (list.Count == 0)
+                TryAdd(Selection.activeObject);
 
             return list;
         }
 
         /// <summary>
-        /// <see cref="Selection.objects"/> の<strong>最後</strong>を遷移先（ステート / サブステートマシン / Exit）、
+        /// <paramref name="objs"/> の<strong>最後</strong>を遷移先（ステート / サブステートマシン / Exit）、
         /// それ以外の <see cref="AnimatorState"/> を遷移元として収束トランジションを追加。
         /// </summary>
-        private static bool TryAddTransitionsConvergeToLastFromSelectionObjects()
+        private static bool TryAddTransitionsConvergeToLastFromSelectionObjects(Object[] objs)
         {
-            var objs = Selection.objects;
-            if (objs == null || objs.Length < 2) return false;
-
             var destObj = objs[objs.Length - 1];
             if (!AnimatorGraphDestinationResolver.TryResolve(destObj, out var destState, out var destSm, out var toExit))
             {
@@ -337,64 +166,31 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (!ValidateSameController(sources, out var controller))
                 return true;
 
-            var path = AssetDatabase.GetAssetPath(sources[0]);
-            if (!ValidateDestinationSameControllerAsset(path, destState, destSm, toExit))
+            if (!ValidateDestinationSameControllerAsset(AssetDatabase.GetAssetPath(sources[0]), destState, destSm, toExit))
             {
-                Debug.LogWarning("[AnimatorBinding] 遷移先は同じ Animator Controller アセット上である必要があります。");
+                Debug.LogWarning(SameAssetDestinationWarning);
                 return true;
             }
 
-            Undo.RegisterCompleteObjectUndo(controller, "Create Transitions (Converge To Last)");
-            var added = 0;
-            foreach (var from in sources)
-            {
-                try
+            AddTransitions(controller, "Create Transitions (Converge To Last)", 0, sources.Count, i =>
                 {
-                    AnimatorStateTransition tr;
+                    var from = sources[i];
                     if (toExit)
-                    {
-                        tr = from.AddExitTransition();
-                    }
-                    else if (destSm != null)
-                    {
-                        tr = from.AddTransition(destSm);
-                    }
-                    else
-                    {
-                        if (from == destState) continue;
-                        tr = from.AddTransition(destState);
-                    }
-
-                    AnimatorDefaultSetting.ApplyDefaultsToTransitionFromScript(tr);
-                    added++;
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogException(ex);
-                }
-            }
-
-            if (added > 0)
-            {
-                EditorUtility.SetDirty(controller);
-                RepaintAnimatorControllerGraph(controller);
-            }
-            else
-                Debug.Log("[AnimatorBinding] 収束用に追加したトランジションはありません（条件を満たしませんでした）。");
-
+                        return from.AddExitTransition();
+                    if (destSm != null)
+                        return from.AddTransition(destSm);
+                    return from == destState ? null : from.AddTransition(destState);
+                },
+                "[AnimatorBinding] 収束用に追加したトランジションはありません（条件を満たしませんでした）。");
             return true;
         }
 
         /// <summary>
-        /// <see cref="Selection.objects"/> の<strong>先頭</strong>を遷移元（<see cref="AnimatorState"/> または Any State ノード）、2番目以降を遷移先として拡散。
+        /// <paramref name="objs"/> の<strong>先頭</strong>を遷移元（<see cref="AnimatorState"/> または Any State ノード）、2番目以降を遷移先として拡散。
         /// </summary>
-        private static bool TryAddTransitionsDivergeFromFirstFromSelectionObjects()
+        private static bool TryAddTransitionsDivergeFromFirstFromSelectionObjects(Object[] objs)
         {
-            var objs = Selection.objects;
-            if (objs == null || objs.Length < 2) return false;
-
-            if (AnimatorAnyStateGraphSelectionHelper.IsAnyStateGraphNode(objs[0]) &&
-                AnimatorAnyStateGraphSelectionHelper.TryResolveBestHostStateMachineFromAnyStateGraphNode(objs[0], out var anyHost) &&
+            if (AnimatorAnyStateGraphSelectionHelper.TryResolveBestHostStateMachineFromAnyStateGraphNode(objs[0], out var anyHost) &&
                 anyHost != null)
                 return TryAddAnyStateTransitionsDivergeFromSelection(anyHost, objs);
 
@@ -405,63 +201,21 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             var path = AssetDatabase.GetAssetPath(first);
-            if (string.IsNullOrEmpty(path))
-                return true;
-
-            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+            var controller = AnimatorAssetQueries.LoadController(first);
             if (controller == null)
                 return true;
 
-            Undo.RegisterCompleteObjectUndo(controller, "Create Transitions (Diverge From First)");
-            var added = 0;
-            for (var i = 1; i < objs.Length; i++)
-            {
-                if (!AnimatorGraphDestinationResolver.TryResolve(objs[i], out var destState, out var destSm, out var toExit))
+            AddTransitions(controller, "Create Transitions (Diverge From First)", 1, objs.Length, i =>
                 {
-                    Debug.LogWarning($"[AnimatorBinding] 遷移先を認識できませんでした: {(objs[i] != null ? objs[i].name : "(null)")}");
-                    continue;
-                }
-
-                if (!ValidateDestinationSameControllerAsset(path, destState, destSm, toExit))
-                {
-                    Debug.LogWarning("[AnimatorBinding] 遷移先は同じ Animator Controller アセット上である必要があります。");
-                    continue;
-                }
-
-                try
-                {
-                    AnimatorStateTransition tr;
+                    if (!TryResolveDestination(objs[i], path, out var destState, out var destSm, out var toExit))
+                        return null;
                     if (toExit)
-                    {
-                        tr = first.AddExitTransition();
-                    }
-                    else if (destSm != null)
-                    {
-                        tr = first.AddTransition(destSm);
-                    }
-                    else
-                    {
-                        if (destState == first) continue;
-                        tr = first.AddTransition(destState);
-                    }
-
-                    AnimatorDefaultSetting.ApplyDefaultsToTransitionFromScript(tr);
-                    added++;
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogException(ex);
-                }
-            }
-
-            if (added > 0)
-            {
-                EditorUtility.SetDirty(controller);
-                RepaintAnimatorControllerGraph(controller);
-            }
-            else
-                Debug.Log("[AnimatorBinding] 拡散用に追加したトランジションはありません（条件を満たしませんでした）。");
-
+                        return first.AddExitTransition();
+                    if (destSm != null)
+                        return first.AddTransition(destSm);
+                    return destState == first ? null : first.AddTransition(destState);
+                },
+                "[AnimatorBinding] 拡散用に追加したトランジションはありません（条件を満たしませんでした）。");
             return true;
         }
 
@@ -470,67 +224,52 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         /// </summary>
         private static bool TryAddAnyStateTransitionsDivergeFromSelection(AnimatorStateMachine host, Object[] objs)
         {
-            if (host == null || objs == null || objs.Length < 2) return true;
+            host = AnimatorAnyStateGraphSelectionHelper.ToLayerRoot(host);
 
             var path = AssetDatabase.GetAssetPath(host);
-            if (string.IsNullOrEmpty(path))
-                return true;
-
-            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+            var controller = AnimatorAssetQueries.LoadController(host);
             if (controller == null)
                 return true;
 
-            Undo.RegisterCompleteObjectUndo(controller, "Create Any State Transitions (Diverge From First)");
-            var added = 0;
-            for (var i = 1; i < objs.Length; i++)
-            {
-                if (!AnimatorGraphDestinationResolver.TryResolve(objs[i], out var destState, out var destSm, out var toExit))
+            AddTransitions(controller, "Create Any State Transitions (Diverge From First)", 1, objs.Length, i =>
                 {
-                    Debug.LogWarning($"[AnimatorBinding] 遷移先を認識できませんでした: {(objs[i] != null ? objs[i].name : "(null)")}");
-                    continue;
-                }
-
-                if (toExit)
-                {
-                    Debug.LogWarning("[AnimatorBinding] Any State から Exit ノードへのトランジションは Unity の Animator では作成できません。");
-                    continue;
-                }
-
-                if (!ValidateDestinationSameControllerAsset(path, destState, destSm, false))
-                {
-                    Debug.LogWarning("[AnimatorBinding] 遷移先は同じ Animator Controller アセット上である必要があります。");
-                    continue;
-                }
-
-                try
-                {
-                    AnimatorStateTransition tr;
+                    if (!TryResolveDestination(objs[i], path, out var destState, out var destSm, out _, rejectExit: true))
+                        return null;
                     if (destSm != null)
-                    {
-                        if (destSm == host) continue;
-                        tr = host.AddAnyStateTransition(destSm);
-                    }
-                    else
-                    {
-                        tr = host.AddAnyStateTransition(destState);
-                    }
+                        return destSm == host ? null : host.AddAnyStateTransition(destSm);
+                    return host.AddAnyStateTransition(destState);
+                },
+                "[AnimatorBinding] Any State 拡散で追加したトランジションはありません（条件を満たしませんでした）。",
+                anyStateHost: host);
+            return true;
+        }
 
-                    AnimatorDefaultSetting.ApplyDefaultsToTransitionFromScript(tr);
-                    added++;
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogException(ex);
-                }
-            }
-
-            if (added > 0)
+        /// <summary>拡散の遷移先 1 件を解決する。使えない場合は警告を出して false。</summary>
+        private static bool TryResolveDestination(
+            Object obj,
+            string controllerAssetPath,
+            out AnimatorState destState,
+            out AnimatorStateMachine destSm,
+            out bool toExit,
+            bool rejectExit = false)
+        {
+            if (!AnimatorGraphDestinationResolver.TryResolve(obj, out destState, out destSm, out toExit))
             {
-                EditorUtility.SetDirty(controller);
-                AnimatorTransitionPickSession.RefreshAnimatorGraphAfterTransitionEdit(controller, host);
+                Debug.LogWarning($"[AnimatorBinding] 遷移先を認識できませんでした: {(obj != null ? obj.name : "(null)")}");
+                return false;
             }
-            else
-                Debug.Log("[AnimatorBinding] Any State 拡散で追加したトランジションはありません（条件を満たしませんでした）。");
+
+            if (rejectExit && toExit)
+            {
+                Debug.LogWarning("[AnimatorBinding] Any State から Exit ノードへのトランジションは Unity の Animator では作成できません。");
+                return false;
+            }
+
+            if (!ValidateDestinationSameControllerAsset(controllerAssetPath, destState, destSm, toExit))
+            {
+                Debug.LogWarning(SameAssetDestinationWarning);
+                return false;
+            }
 
             return true;
         }
@@ -542,32 +281,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (!ValidateSameController(states, out var controller))
                 return false;
 
-            Undo.RegisterCompleteObjectUndo(controller, "Create Transitions (Converge To Last)");
-            var added = 0;
-            for (var i = 0; i < states.Count - 1; i++)
-            {
-                var from = states[i];
-                if (from == last) continue;
-                try
-                {
-                    var tr = from.AddTransition(last);
-                    AnimatorDefaultSetting.ApplyDefaultsToTransitionFromScript(tr);
-                    added++;
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogException(ex);
-                }
-            }
-
-            if (added > 0)
-            {
-                EditorUtility.SetDirty(controller);
-                RepaintAnimatorControllerGraph(controller);
-            }
-            else
-                Debug.Log("[AnimatorBinding] 収束用に追加したトランジションはありません（最後と遷移元がすべて同一、または追加に失敗しました）。");
-
+            AddTransitions(controller, "Create Transitions (Converge To Last)", 0, states.Count - 1,
+                i => states[i] == last ? null : states[i].AddTransition(last),
+                "[AnimatorBinding] 収束用に追加したトランジションはありません（最後と遷移元がすべて同一、または追加に失敗しました）。");
             return true;
         }
 
@@ -578,33 +294,54 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (!ValidateSameController(states, out var controller))
                 return false;
 
-            Undo.RegisterCompleteObjectUndo(controller, "Create Transitions (Diverge From First)");
+            AddTransitions(controller, "Create Transitions (Diverge From First)", 1, states.Count,
+                i => states[i] == first ? null : first.AddTransition(states[i]),
+                "[AnimatorBinding] 拡散用に追加したトランジションはありません（先頭と遷移先がすべて同一、または追加に失敗しました）。");
+            return true;
+        }
+
+        /// <summary>
+        /// [<paramref name="start"/>, <paramref name="end"/>) の各要素について <paramref name="add"/> で遷移を追加し、既定値を適用する。
+        /// <paramref name="add"/> が null を返した要素は追加数に数えない。
+        /// </summary>
+        private static void AddTransitions(
+            AnimatorController controller,
+            string undoName,
+            int start,
+            int end,
+            Func<int, AnimatorStateTransition> add,
+            string noneAddedMessage,
+            AnimatorStateMachine anyStateHost = null)
+        {
+            Undo.RegisterCompleteObjectUndo(controller, undoName);
             var added = 0;
-            for (var i = 1; i < states.Count; i++)
+            for (var i = start; i < end; i++)
             {
-                var to = states[i];
-                if (to == first) continue;
                 try
                 {
-                    var tr = first.AddTransition(to);
+                    var tr = add(i);
+                    if (tr == null)
+                        continue;
                     AnimatorDefaultSetting.ApplyDefaultsToTransitionFromScript(tr);
                     added++;
                 }
-                catch (System.Exception ex)
+                catch (Exception ex)
                 {
                     Debug.LogException(ex);
                 }
             }
 
-            if (added > 0)
+            if (added == 0)
             {
-                EditorUtility.SetDirty(controller);
-                RepaintAnimatorControllerGraph(controller);
+                Debug.Log(noneAddedMessage);
+                return;
             }
-            else
-                Debug.Log("[AnimatorBinding] 拡散用に追加したトランジションはありません（先頭と遷移先がすべて同一、または追加に失敗しました）。");
 
-            return true;
+            EditorUtility.SetDirty(controller);
+            if (anyStateHost != null)
+                AnimatorTransitionPickSession.RefreshAnimatorGraphAfterTransitionEdit(controller, anyStateHost);
+            else
+                RepaintAnimatorControllerGraph(controller);
         }
 
         private static bool ValidateDestinationSameControllerAsset(string controllerAssetPath, AnimatorState destState, AnimatorStateMachine destSm, bool toExit)
@@ -621,6 +358,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             if (controller != null)
                 EditorUtility.SetDirty(controller);
+            AnimatorGraphAccess.RebuildGraph();
             EditorApplication.delayCall += () => InternalEditorUtility.RepaintAllViews();
         }
 
@@ -662,9 +400,13 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return false;
             }
 
-            var hasCenterPos = TryGetAnimatorGraphCenterPosition(out var position);
-            if (!hasCenterPos)
+            Vector2 position;
+            var hasCenterPos = true;
+            if (AnimatorGraphPatch.TryGetLastGraphMousePosition(stateMachine, out var mouse))
+                position = mouse - new Vector2(100f, 20f);
+            else if (!(hasCenterPos = TryGetAnimatorGraphCenterPosition(out position)))
                 position = GetFallbackPosition(stateMachine);
+            position = AnimatorGraphPatch.SnapToGrid(position);
             position = ResolveNonOverlappingStatePosition(stateMachine, position);
 
             var name = GetUniqueStateName(stateMachine, "New State");
@@ -677,8 +419,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             Selection.activeObject = created;
             Debug.Log(
                 hasCenterPos
-                    ? $"[AnimatorBinding] Animator エディタの中心位置にステートを作成しました: {created.name}"
-                    : $"[AnimatorBinding] Animator エディタ中心を取得できなかったため、フォールバック位置にステートを作成しました: {created.name}",
+                    ? $"[AnimatorBinding] Animator グラフのカーソル位置にステートを作成しました: {created.name}"
+                    : $"[AnimatorBinding] カーソル位置を取得できなかったため、フォールバック位置にステートを作成しました: {created.name}",
                 created);
             return true;
         }
@@ -691,7 +433,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (Selection.activeObject is AnimatorStateMachine sm)
                 stateMachine = sm;
             else if (Selection.activeObject is AnimatorState st)
-                stateMachine = GetParentStateMachine(st);
+                stateMachine = AnimatorAssetQueries.FindParentStateMachine(st);
             else
             {
                 foreach (var o in Selection.objects)
@@ -704,7 +446,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
                     if (o is AnimatorState state)
                     {
-                        stateMachine = GetParentStateMachine(state);
+                        stateMachine = AnimatorAssetQueries.FindParentStateMachine(state);
                         if (stateMachine != null)
                             break;
                     }
@@ -714,48 +456,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (stateMachine == null)
                 return false;
 
-            var path = AssetDatabase.GetAssetPath(stateMachine);
-            if (string.IsNullOrEmpty(path))
-                return false;
-
-            controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+            controller = AnimatorAssetQueries.LoadController(stateMachine);
             return controller != null;
-        }
-
-        private static AnimatorStateMachine GetParentStateMachine(AnimatorState state)
-        {
-            if (state == null) return null;
-            var path = AssetDatabase.GetAssetPath(state);
-            if (string.IsNullOrEmpty(path)) return null;
-
-            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
-            if (controller == null) return null;
-
-            foreach (var layer in controller.layers)
-            {
-                var found = FindStateMachineContainingState(layer.stateMachine, state);
-                if (found != null) return found;
-            }
-
-            return null;
-        }
-
-        private static AnimatorStateMachine FindStateMachineContainingState(AnimatorStateMachine stateMachine, AnimatorState target)
-        {
-            foreach (var child in stateMachine.states)
-            {
-                if (child.state == target)
-                    return stateMachine;
-            }
-
-            foreach (var sub in stateMachine.stateMachines)
-            {
-                var found = FindStateMachineContainingState(sub.stateMachine, target);
-                if (found != null)
-                    return found;
-            }
-
-            return null;
         }
 
         private static string GetUniqueStateName(AnimatorStateMachine stateMachine, string baseName)
@@ -782,97 +484,65 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (states == null || states.Length == 0)
                 return Vector2.zero;
 
-            var anchor = states[states.Length - 1].position;
-            return anchor + new Vector3(240f, 0f, 0f);
+            return states[states.Length - 1].position + new Vector3(240f, 0f, 0f);
         }
 
         private static Vector2 ResolveNonOverlappingStatePosition(AnimatorStateMachine stateMachine, Vector2 desiredPosition)
         {
             if (stateMachine == null) return desiredPosition;
 
-            var position = desiredPosition;
             const float epsilon = 0.01f;
-            const float offsetX = 40f;
-            const float offsetY = 30f;
             const int maxAttempts = 500;
+            var offset = new Vector2(40f, 30f);
+            var position = desiredPosition;
 
             for (var attempt = 0; attempt < maxAttempts; attempt++)
             {
-                var overlapped = false;
-                foreach (var child in stateMachine.states)
-                {
-                    if (child.state == null) continue;
-                    var p = child.position;
-                    if (Mathf.Abs(p.x - position.x) <= epsilon && Mathf.Abs(p.y - position.y) <= epsilon)
-                    {
-                        overlapped = true;
-                        break;
-                    }
-                }
-
+                var p = position;
+                var overlapped = Array.Exists(stateMachine.states, child =>
+                    child.state != null &&
+                    Mathf.Abs(child.position.x - p.x) <= epsilon &&
+                    Mathf.Abs(child.position.y - p.y) <= epsilon);
                 if (!overlapped)
                     return position;
 
-                position += new Vector2(offsetX, offsetY);
+                position += offset;
             }
 
             return position;
         }
 
+        private static readonly string[] GraphCenterMemberNames =
+        {
+            "m_ViewCenter", "viewCenter", "m_GraphCenter", "graphCenter", "m_Center", "center", "m_ContentCenter", "contentCenter"
+        };
+
         private static bool TryGetAnimatorGraphCenterPosition(out Vector2 position)
         {
             position = default;
-
-            var toolType = AnimatorMakeTransitionModeInternal.GetCachedAnimatorControllerToolType();
-            if (toolType == null)
-                return false;
-
-            EditorWindow window = null;
-            foreach (var obj in Resources.FindObjectsOfTypeAll(toolType))
-            {
-                if (obj is EditorWindow ew)
-                {
-                    window = ew;
-                    break;
-                }
-            }
-
-            if (window == null)
-                return false;
-
-            return TryGetVector2WithLikelyNames(window, out position, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
+            var window = AnimatorMakeTransitionModeInternal.FindAnimatorWindow();
+            return window != null &&
+                   TryGetVector2WithLikelyNames(window, out position, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
         }
 
         private static bool TryGetVector2WithLikelyNames(object root, out Vector2 value, int depth, HashSet<object> visited)
         {
             value = default;
-            if (root == null) return false;
-            if (depth > 4) return false;
-            if (!visited.Add(root)) return false;
+            if (root == null || depth > 4 || !visited.Add(root)) return false;
 
-            var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            var candidateNames = new[]
-            {
-                "m_ViewCenter",
-                "viewCenter",
-                "m_GraphCenter",
-                "graphCenter",
-                "m_Center",
-                "center",
-                "m_ContentCenter",
-                "contentCenter"
-            };
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var type = root.GetType();
 
-            foreach (var name in candidateNames)
+            foreach (var name in GraphCenterMemberNames)
             {
-                var field = root.GetType().GetField(name, flags);
+                var field = type.GetField(name, flags);
                 if (field != null && field.FieldType == typeof(Vector2))
                 {
                     value = (Vector2)field.GetValue(root);
                     return true;
                 }
 
-                var prop = root.GetType().GetProperty(name, flags);
+                var prop = type.GetProperty(name, flags);
                 if (prop != null && prop.PropertyType == typeof(Vector2) && prop.CanRead)
                 {
                     value = (Vector2)prop.GetValue(root);
@@ -880,7 +550,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 }
             }
 
-            foreach (var field in root.GetType().GetFields(flags))
+            foreach (var field in type.GetFields(flags))
             {
                 var fieldValue = field.GetValue(root);
                 if (fieldValue == null) continue;
@@ -903,50 +573,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         }
 
         [InitializeOnLoadMethod]
-        private static void InitializeMenuHotkeys()
-        {
-            SyncMenuHotkeysFromCurrentShortcutSettings();
-        }
-
-        // [MenuItem(MenuPathConvergeToLast, true)]
-        private static bool ValidateMenuConvergeToLast()
-        {
-            SyncMenuHotkeysFromCurrentShortcutSettings();
-            return true;
-        }
-
-        // [MenuItem(MenuPathConvergeToLast, false, 110)]
-        public static void MenuConvergeToLast()
-        {
-            TryNewTransitionConvergeToLast();
-        }
-
-        // [MenuItem(MenuPathDivergeFromFirst, true)]
-        private static bool ValidateMenuDivergeFromFirst()
-        {
-            SyncMenuHotkeysFromCurrentShortcutSettings();
-            return true;
-        }
-
-        // [MenuItem(MenuPathDivergeFromFirst, false, 111)]
-        public static void MenuDivergeFromFirst()
-        {
-            TryNewTransitionDivergeFromFirst();
-        }
-
-        // [MenuItem(MenuPathNewStateAtCenter, true)]
-        private static bool ValidateMenuNewStateAtCursor()
-        {
-            SyncMenuHotkeysFromCurrentShortcutSettings();
-            return true;
-        }
-
-        // [MenuItem(MenuPathNewStateAtCenter, false, 112)]
-        public static void MenuNewStateAtCursor()
-        {
-            TryCreateNewStateAtCursor();
-        }
-
         private static void SyncMenuHotkeysFromCurrentShortcutSettings()
         {
             AnimatorMenuHotkeyDisplay.TrySetFromShortcutId(MenuPathConvergeToLast, ShortcutIds.NewTransitionConvergeToLast);
@@ -957,14 +583,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         [MenuItem("SBAvatarEditor/Settings/Animator Binding", false, 10)]
         public static void OpenAnimatorBindingPreferences()
         {
-#if UNITY_2022_2_OR_NEWER
             SettingsService.OpenUserPreferences("Preferences/Samirin Editor Tools/Animator Binding");
-#else
-            EditorUtility.DisplayDialog(
-                "Animator Binding",
-                "ショートカット設定は Unity 2022.2 以降の Preferences で利用できます。",
-                "OK");
-#endif
         }
     }
 
@@ -973,36 +592,21 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     /// </summary>
     internal static class AnimatorMenuHotkeyDisplay
     {
+        private static readonly MethodInfo SetHotkeyMethod = typeof(MenuItem).Assembly.GetType("UnityEditor.Menu")?.GetMethod(
+            "SetHotkey",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+            null,
+            new[] { typeof(string), typeof(string) },
+            null);
+
         public static void TrySetFromShortcutId(string menuPath, string shortcutId)
         {
-            if (string.IsNullOrEmpty(menuPath) || string.IsNullOrEmpty(shortcutId))
+            if (string.IsNullOrEmpty(menuPath) || string.IsNullOrEmpty(shortcutId) || SetHotkeyMethod == null)
                 return;
 
-            var binding = ShortcutManager.instance.GetShortcutBinding(shortcutId);
-            var hotkeyText = binding.ToString();
-            if (string.IsNullOrWhiteSpace(hotkeyText))
-            {
-                TryInvokeSetHotkey(menuPath, "");
-                return;
-            }
-
-            TryInvokeSetHotkey(menuPath, $"({hotkeyText})");
-        }
-
-        private static void TryInvokeSetHotkey(string menuPath, string hotkeyDisplay)
-        {
-            var menuType = typeof(MenuItem).Assembly.GetType("UnityEditor.Menu");
-            if (menuType == null) return;
-
-            var setHotkeyMethod = menuType.GetMethod(
-                "SetHotkey",
-                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
-                null,
-                new[] { typeof(string), typeof(string) },
-                null);
-            if (setHotkeyMethod == null) return;
-
-            setHotkeyMethod.Invoke(null, new object[] { menuPath, hotkeyDisplay });
+            var hotkeyText = ShortcutManager.instance.GetShortcutBinding(shortcutId).ToString();
+            var display = string.IsNullOrWhiteSpace(hotkeyText) ? "" : $"({hotkeyText})";
+            SetHotkeyMethod.Invoke(null, new object[] { menuPath, display });
         }
     }
 }

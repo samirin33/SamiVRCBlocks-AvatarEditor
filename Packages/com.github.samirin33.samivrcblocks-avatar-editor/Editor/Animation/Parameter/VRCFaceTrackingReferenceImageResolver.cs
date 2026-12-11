@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Samirin33.AvatarEditor.Animation.Editor
@@ -67,78 +68,41 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             { "CheekSquint", "https://docs.vrcft.io/assets/images/avatar_ref_cheeksquint-1a9ee5df24ab7928ff390ae8473dc965.png" },
         };
 
+        const string V2Prefix = "v2/";
+
+        /// <summary>"v2/" を除いた名前がそのまま画像キーにならないパラメーター。それ以外は "v2/{キー}" で引く。</summary>
+        static readonly Dictionary<string, string[]> ParamShapeOverrides = new Dictionary<string, string[]>
+        {
+            { "v2/EyeLeftX", new[] { "EyeLookOutLeft", "EyeLookInLeft" } },
+            { "v2/EyeLeftY", new[] { "EyeLookUpLeft", "EyeLookDownLeft" } },
+            { "v2/EyeRightX", new[] { "EyeLookOutRight", "EyeLookInRight" } },
+            { "v2/EyeRightY", new[] { "EyeLookUpRight", "EyeLookDownRight" } },
+            { "v2/EyeLidLeft", new[] { "EyeClosedLeft", "EyeWideLeft" } },
+            { "v2/EyeLidRight", new[] { "EyeClosedRight", "EyeWideRight" } },
+            { "v2/PupilDilation", new[] { "EyeDilation" } },
+            { "v2/JawClench1", new[] { "JawClench" } },
+            { "v2/JawMandibleRaise1", new[] { "JawMandibleRaise" } },
+        };
+
         public static bool TryGetImageUrls(string parameterName, out List<string> urls)
         {
             urls = new List<string>();
 
-            switch (parameterName)
+            if (ParamShapeOverrides.TryGetValue(parameterName, out var shapeNames))
             {
-                case "v2/EyeLeftX": Add(urls, "EyeLookOutLeft", "EyeLookInLeft"); break;
-                case "v2/EyeLeftY": Add(urls, "EyeLookUpLeft", "EyeLookDownLeft"); break;
-                case "v2/EyeRightX": Add(urls, "EyeLookOutRight", "EyeLookInRight"); break;
-                case "v2/EyeRightY": Add(urls, "EyeLookUpRight", "EyeLookDownRight"); break;
-                case "v2/EyeLidLeft": Add(urls, "EyeClosedLeft", "EyeWideLeft"); break;
-                case "v2/EyeLidRight": Add(urls, "EyeClosedRight", "EyeWideRight"); break;
-                case "v2/EyeSquintLeft": Add(urls, "EyeSquintLeft"); break;
-                case "v2/EyeSquintRight": Add(urls, "EyeSquintRight"); break;
-                case "v2/PupilDilation": Add(urls, "EyeDilation"); break;
-                case "v2/BrowPinchLeft": Add(urls, "BrowPinchLeft"); break;
-                case "v2/BrowPinchRight": Add(urls, "BrowPinchRight"); break;
-                case "v2/BrowLowererLeft": Add(urls, "BrowLowererLeft"); break;
-                case "v2/BrowLowererRight": Add(urls, "BrowLowererRight"); break;
-                case "v2/BrowInnerUpLeft": Add(urls, "BrowInnerUpLeft"); break;
-                case "v2/BrowInnerUpRight": Add(urls, "BrowInnerUpRight"); break;
-                case "v2/BrowOuterUpLeft": Add(urls, "BrowOuterUpLeft"); break;
-                case "v2/BrowOuterUpRight": Add(urls, "BrowOuterUpRight"); break;
-                case "v2/NoseSneerLeft": Add(urls, "NoseSneerLeft"); break;
-                case "v2/NoseSneerRight": Add(urls, "NoseSneerRight"); break;
-                case "v2/CheekSquintLeft": Add(urls, "CheekSquintLeft"); break;
-                case "v2/CheekSquintRight": Add(urls, "CheekSquintRight"); break;
-                case "v2/JawOpen": Add(urls, "JawOpen"); break;
-                case "v2/MouthClosed": Add(urls, "MouthClosed"); break;
-                case "v2/JawClench1": Add(urls, "JawClench"); break;
-                case "v2/JawMandibleRaise1": Add(urls, "JawMandibleRaise"); break;
-                case "v2/LipSuck": Add(urls, "LipSuck"); break;
-                case "v2/LipFunnel": Add(urls, "LipFunnel"); break;
-                case "v2/LipPucker": Add(urls, "LipPucker"); break;
-                case "v2/MouthUpperUp": Add(urls, "MouthUpperUp"); break;
-                case "v2/MouthLowerDown": Add(urls, "MouthLowerDown"); break;
-                case "v2/MouthOpen": Add(urls, "MouthOpen"); break;
-                case "v2/MouthSmileRight": Add(urls, "MouthSmileRight"); break;
-                case "v2/MouthSmileLeft": Add(urls, "MouthSmileLeft"); break;
-                case "v2/MouthSadRight": Add(urls, "MouthSadRight"); break;
-                case "v2/MouthSadLeft": Add(urls, "MouthSadLeft"); break;
-                case "v2/MouthFrownRight": Add(urls, "MouthFrownRight"); break;
-                case "v2/MouthFrownLeft": Add(urls, "MouthFrownLeft"); break;
-                case "v2/MouthStretchRight": Add(urls, "MouthStretchRight"); break;
-                case "v2/MouthStretchLeft": Add(urls, "MouthStretchLeft"); break;
-                case "v2/TongueOut": Add(urls, "TongueOut"); break;
-                case "v2/TongueRoll": Add(urls, "TongueRoll"); break;
-                case "v2/TongueTwistRight": Add(urls, "TongueTwistRight"); break;
-                case "v2/TongueTwistLeft": Add(urls, "TongueTwistLeft"); break;
-                case "v2/SoftPalateClose": Add(urls, "SoftPalateClose"); break;
-                case "v2/ThroatSwallow": Add(urls, "ThroatSwallow"); break;
-                case "v2/NeckFlexRight": Add(urls, "NeckFlexRight"); break;
-                case "v2/NeckFlexLeft": Add(urls, "NeckFlexLeft"); break;
-                case "v2/BrowDownRight": Add(urls, "BrowDownRight"); break;
-                case "v2/BrowDownLeft": Add(urls, "BrowDownLeft"); break;
-                case "v2/BrowInnerUp": Add(urls, "BrowInnerUp"); break;
-                case "v2/BrowUp": Add(urls, "BrowUp"); break;
-                case "v2/NoseSneer": Add(urls, "NoseSneer"); break;
-                case "v2/CheekSquint": Add(urls, "CheekSquint"); break;
-                default: return false;
+                foreach (var shapeName in shapeNames)
+                {
+                    if (ShapeImageUrls.TryGetValue(shapeName, out var url))
+                        urls.Add(url);
+                }
+            }
+            else if (parameterName.StartsWith(V2Prefix, StringComparison.Ordinal)
+                     && ShapeImageUrls.TryGetValue(parameterName.Substring(V2Prefix.Length), out var directUrl))
+            {
+                urls.Add(directUrl);
             }
 
             return urls.Count > 0;
-        }
-
-        static void Add(List<string> target, params string[] shapeNames)
-        {
-            for (int i = 0; i < shapeNames.Length; i++)
-            {
-                if (ShapeImageUrls.TryGetValue(shapeNames[i], out var url))
-                    target.Add(url);
-            }
         }
     }
 }

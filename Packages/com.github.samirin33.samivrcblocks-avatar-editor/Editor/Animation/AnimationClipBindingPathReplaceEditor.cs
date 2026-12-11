@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
@@ -39,21 +38,23 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         private bool _watchHierarchy;
 
         [MenuItem("SBAvatarEditor/Animation/Animation Clip Binding Path Replace", false, 4)]
-        public static void Open()
-        {
-            var w = GetWindow<AnimationClipBindingPathReplaceEditor>("Clip Binding Path Replace");
-            w.minSize = new Vector2(400, 360);
-        }
+        public static void Open() => GetOrCreateWindow();
 
         /// <summary>
         /// Animation Clip Selector などから、Missing パス置換用にコンテキストを渡して開く。
         /// </summary>
         public static void OpenWithReplaceContext(IEnumerable<AnimationClip> clips, string pathFrom, Transform preferredRoot = null)
         {
-            var w = GetWindow<AnimationClipBindingPathReplaceEditor>("Clip Binding Path Replace");
-            w.minSize = new Vector2(400, 360);
+            var w = GetOrCreateWindow();
             w.ApplyReplaceContext(clips, pathFrom, preferredRoot);
             w.Focus();
+        }
+
+        private static AnimationClipBindingPathReplaceEditor GetOrCreateWindow()
+        {
+            var w = GetWindow<AnimationClipBindingPathReplaceEditor>("Clip Binding Path Replace");
+            w.minSize = new Vector2(400, 360);
+            return w;
         }
 
         private void ApplyReplaceContext(IEnumerable<AnimationClip> clips, string pathFrom, Transform preferredRoot)
@@ -95,13 +96,9 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 EditorGUILayout.Space(4);
 
                 if (_sourceMode == SourceMode.ClipArray)
-                {
                     DrawClipArray();
-                }
                 else
-                {
                     DrawDirectory();
-                }
 
                 EditorGUILayout.Space(8);
                 DrawHierarchyWatch();
@@ -121,7 +118,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             {
                 EditorGUILayout.BeginHorizontal();
                 _clipList[i] = (AnimationClip)EditorGUILayout.ObjectField(_clipList[i], typeof(AnimationClip), false);
-                if (GUILayout.Button("−", GUILayout.Width(24)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "削除", 24f))
                 {
                     _clipList.RemoveAt(i);
                     i--;
@@ -129,7 +126,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 EditorGUILayout.EndHorizontal();
             }
             EditorGUILayout.EndScrollView();
-            if (GUILayout.Button("+ クリップを追加"))
+            if (SamirinUi.AddRow("クリップを追加"))
                 _clipList.Add(null);
             if (EditorGUI.EndChangeCheck())
                 SavePreferences();
@@ -154,11 +151,11 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 string path = AssetDatabase.GetAssetPath(_directoryAsset);
                 if (!AssetDatabase.IsValidFolder(path) && !System.IO.Directory.Exists(path))
                 {
-                    EditorGUILayout.HelpBox("有効なフォルダを指定してください。", MessageType.Warning);
+                    SamirinUi.Message("有効なフォルダを指定してください。", MessageType.Warning);
                 }
                 else
                 {
-                    if (GUILayout.Button("このフォルダ以下の全Clipを取得"))
+                    if (SamirinUi.IconButton(SamirinUi.Icons.Import, "このフォルダ以下の全Clipを取得", 28f))
                     {
                         ScanDirectory(path);
                         SavePreferences();
@@ -172,11 +169,9 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         private void ScanDirectory(string folderPath)
         {
             _directoryClips.Clear();
-            string[] guids = AssetDatabase.FindAssets("t:AnimationClip", new[] { folderPath });
-            foreach (string guid in guids)
+            foreach (string guid in AssetDatabase.FindAssets("t:AnimationClip", new[] { folderPath }))
             {
-                string p = AssetDatabase.GUIDToAssetPath(guid);
-                var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(p);
+                var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(guid));
                 if (clip != null)
                     _directoryClips.Add(clip);
             }
@@ -193,24 +188,23 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
             if (!_watchHierarchy)
             {
-                EditorGUILayout.HelpBox("オフのときは、リネームや親子変更でバインドパスを自動更新しません。", MessageType.None);
+                SamirinUi.Message("オフのときは、リネームや親子変更でバインドパスを自動更新しません。", MessageType.None);
                 return;
             }
 
             var watched = AnimationClipBindingPathUtility.WatchedAnimatorRoot;
-            var clips = GetTargetClips();
-            var clipCount = clips != null ? clips.Count : 0;
+            var clipCount = GetTargetClips()?.Count ?? 0;
             if (watched == null)
             {
-                EditorGUILayout.HelpBox("ヒエラルキーで、親に Animator があるオブジェクトを選択してください。ウィンドウを閉じていても監視は続きます。", MessageType.Warning);
+                SamirinUi.Message("ヒエラルキーで、親に Animator があるオブジェクトを選択してください。ウィンドウを閉じていても監視は続きます。", MessageType.Warning);
             }
             else if (clipCount == 0)
             {
-                EditorGUILayout.HelpBox($"監視中: {watched.name}\n対象の Animation Clip が無いため、パスはまだ書き換えません。", MessageType.Warning);
+                SamirinUi.Message($"監視中: {watched.name}\n対象の Animation Clip が無いため、パスはまだ書き換えません。", MessageType.Warning);
             }
             else
             {
-                EditorGUILayout.HelpBox(
+                SamirinUi.Message(
                     $"監視中: {watched.name}\n選択中オブジェクトの親 Animator 配下のリネームや親子変更に合わせて、リストの Clip に加え、同じ Animator の Clip と古いパスを持つ Clip のバインドパスを書き換えます。ウィンドウを閉じていても動作します。",
                     MessageType.Info);
             }
@@ -237,12 +231,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             else if (pathToChanged)
                 SyncObjectFromPathTo();
 
-            if (_pathToObject != null)
-            {
-                string calculatedPath = AnimationClipBindingPathUtility.GetPathFromAnimatorRoot(_pathToObject);
-                if (string.IsNullOrEmpty(calculatedPath))
-                    EditorGUILayout.HelpBox("親階層にAnimatorコンポーネントが見つかりませんでした。", MessageType.Warning);
-            }
+            if (_pathToObject != null && string.IsNullOrEmpty(AnimationClipBindingPathUtility.GetPathFromAnimatorRoot(_pathToObject)))
+                SamirinUi.Message("親階層にAnimatorコンポーネントが見つかりませんでした。", MessageType.Warning);
 
             if (pathFromChanged || pathToChanged || pathToObjectChanged)
                 SavePreferences();
@@ -273,34 +263,26 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             var clips = GetTargetClips();
             bool hasClips = clips != null && clips.Count > 0;
-            bool hasPathRule = !string.IsNullOrEmpty(_pathFrom);
-            bool hasRules = hasPathRule;
+            bool hasRules = !string.IsNullOrEmpty(_pathFrom);
 
             if (!hasClips)
-                EditorGUILayout.HelpBox("対象のアニメーションクリップを指定してください。", MessageType.Info);
+                SamirinUi.Message("対象のアニメーションクリップを指定してください。", MessageType.Info);
             if (!hasRules)
-                EditorGUILayout.HelpBox("パス置換を指定してください。", MessageType.Info);
+                SamirinUi.Message("パス置換を指定してください。", MessageType.Info);
 
             EditorGUILayout.BeginHorizontal();
             EditorGUI.BeginDisabledGroup(!hasClips || !hasRules);
-            if (GUILayout.Button("パスを置換して保存", GUILayout.Height(32)))
-            {
+            if (SamirinUi.IconLabelButton(SamirinUi.Icons.Apply, "パスを置換して保存", "パスを置換して保存", GUILayout.Height(32)))
                 ExecuteReplace(clips);
-            }
             EditorGUI.EndDisabledGroup();
-            if (GUILayout.Button("ルールをクリア", GUILayout.Height(32), GUILayout.Width(120)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "ルールをクリア", 28f))
             {
-                ClearAllRules();
+                _pathFrom = "";
+                _pathTo = "";
+                _pathToObject = null;
+                SavePreferences();
             }
             EditorGUILayout.EndHorizontal();
-        }
-
-        private void ClearAllRules()
-        {
-            _pathFrom = "";
-            _pathTo = "";
-            _pathToObject = null;
-            SavePreferences();
         }
 
         private List<AnimationClip> GetTargetClips()
@@ -333,8 +315,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             RestoreClipList();
             RestoreDirectory();
 
-            var pathToObjectId = EditorPrefs.GetString(PrefsKeyPathToObject, "");
-            _pathToObject = LoadTransformFromGlobalObjectId(pathToObjectId);
+            _pathToObject = AnimationClipBindingPathUtility.LoadFromGlobalObjectIdString(EditorPrefs.GetString(PrefsKeyPathToObject, "")) as Transform;
             if (_pathToObject != null)
                 SyncPathToFromObject();
             else if (!string.IsNullOrEmpty(_pathTo))
@@ -350,7 +331,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             EditorPrefs.SetInt(PrefsKeySourceMode, (int)_sourceMode);
             EditorPrefs.SetString(PrefsKeyPathFrom, _pathFrom ?? "");
             EditorPrefs.SetString(PrefsKeyPathTo, _pathTo ?? "");
-            EditorPrefs.SetString(PrefsKeyPathToObject, SaveTransformAsGlobalObjectId(_pathToObject));
+            EditorPrefs.SetString(PrefsKeyPathToObject, _pathToObject != null ? AnimationClipBindingPathUtility.GetGlobalObjectIdString(_pathToObject) : "");
             EditorPrefs.SetString(PrefsKeyClipGuids, SerializeClipGuids(_clipList));
             EditorPrefs.SetString(PrefsKeyDirectoryPath, GetDirectoryPath(_directoryAsset));
             PushHierarchyWatch();
@@ -393,7 +374,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (string.IsNullOrEmpty(folderPath))
                 return;
 
-            folderPath = folderPath.Replace("\\", "/").TrimEnd('/');
+            folderPath = NormalizeFolderPath(folderPath);
             if (!AssetDatabase.IsValidFolder(folderPath))
                 return;
 
@@ -417,34 +398,9 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return "";
 
             var path = AssetDatabase.GetAssetPath(directoryAsset);
-            return string.IsNullOrEmpty(path) ? "" : path.Replace("\\", "/").TrimEnd('/');
+            return string.IsNullOrEmpty(path) ? "" : NormalizeFolderPath(path);
         }
 
-        private static string SaveTransformAsGlobalObjectId(Transform transform)
-        {
-            if (transform == null)
-                return "";
-
-            try
-            {
-                return GlobalObjectId.GetGlobalObjectIdSlow(transform).ToString();
-            }
-            catch
-            {
-                return "";
-            }
-        }
-
-        private static Transform LoadTransformFromGlobalObjectId(string globalObjectIdString)
-        {
-            if (string.IsNullOrEmpty(globalObjectIdString))
-                return null;
-
-            if (!GlobalObjectId.TryParse(globalObjectIdString, out var globalObjectId))
-                return null;
-
-            var obj = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(globalObjectId);
-            return obj as Transform;
-        }
+        private static string NormalizeFolderPath(string path) => path.Replace("\\", "/").TrimEnd('/');
     }
 }

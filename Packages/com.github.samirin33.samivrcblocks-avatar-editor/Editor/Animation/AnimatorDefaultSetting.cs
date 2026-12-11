@@ -16,7 +16,6 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         private const string PrefsKeyMirror = PrefsKeyPrefix + "Mirror";
         private const string PrefsKeySpeed = PrefsKeyPrefix + "Speed";
         private const string PrefsKeyEnabled = PrefsKeyPrefix + "Enabled";
-        // Transition
         private const string PrefsKeyTransitionDuration = PrefsKeyPrefix + "Transition.Duration";
         private const string PrefsKeyTransitionHasFixedDuration = PrefsKeyPrefix + "Transition.HasFixedDuration";
         private const string PrefsKeyTransitionHasExitTime = PrefsKeyPrefix + "Transition.HasExitTime";
@@ -25,9 +24,14 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         private const string PrefsKeyTransitionCanTransitionToSelf = PrefsKeyPrefix + "Transition.CanTransitionToSelf";
         private const string PrefsKeyLayerDefaultWeight = PrefsKeyPrefix + "Layer.DefaultWeight";
         private const string PrefsKeyStateDefaultMotionGUID = PrefsKeyPrefix + "State.DefaultMotionGUID";
-        // ステート名ナンバリング（重複時）
         private const string PrefsKeyStateNameNumberingEnabled = PrefsKeyPrefix + "StateNameNumbering.Enabled";
         private const string PrefsKeyStateNameNumberingSeparator = PrefsKeyPrefix + "StateNameNumbering.Separator";
+        // 新規遷移条件 / BlendTree 初期パラメーター（下部バー左でも編集）
+        private const string PrefsKeyDefaultConditionParameter = PrefsKeyPrefix + "Condition.Parameter";
+        private const string PrefsKeyDefaultConditionMode = PrefsKeyPrefix + "Condition.Mode";
+        private const string PrefsKeyDefaultConditionThreshold = PrefsKeyPrefix + "Condition.Threshold";
+        private const string PrefsKeyDefaultBlendTreeParameter = PrefsKeyPrefix + "BlendTree.Parameter";
+        private const string PrefsKeyDefaultBlendTreeParameterY = PrefsKeyPrefix + "BlendTree.ParameterY";
 
         private const bool DefaultWriteDefaults = false; // VRChat等では false が推奨
         private const bool DefaultMirror = false;
@@ -38,13 +42,14 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         private const bool DefaultTransitionHasExitTime = false;
         private const float DefaultTransitionExitTime = 1f;
         private const float DefaultTransitionOffset = 0f;
-        private const bool DefaultTransitionCanTransitionToSelf = false; // AnyState遷移で自分自身への遷移を許可しない
+        private const bool DefaultTransitionCanTransitionToSelf = false;
         private const float DefaultLayerDefaultWeight = 1f; // 新規レイヤーのWeight（0だと重み0のまま）
         private const bool DefaultStateNameNumberingEnabled = true;
         private const string DefaultStateNameNumberingSeparator = " ";
         private const string ProxyEmptyAnimPath = "Packages/com.vrchat.avatars/Samples/AV3 Demo Assets/Animation/ProxyAnim/proxy_empty.anim";
         private static readonly HashSet<int> ScriptAppliedStateInstanceIds = new HashSet<int>();
         private static readonly HashSet<int> ScriptAppliedTransitionInstanceIds = new HashSet<int>();
+        private static readonly HashSet<int> ScriptAppliedBlendTreeInstanceIds = new HashSet<int>();
         /// <summary>ステート＋トランジションのコピペ直後は、続く Change イベントでもデフォルト適用を抑止する。</summary>
         private static double _graphPasteGraceUntil;
 
@@ -126,13 +131,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 var path = AssetDatabase.GUIDToAssetPath(guid);
                 return string.IsNullOrEmpty(path) ? null : AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
             }
-            set
-            {
-                if (value == null)
-                    EditorPrefs.SetString(PrefsKeyStateDefaultMotionGUID, "");
-                else
-                    EditorPrefs.SetString(PrefsKeyStateDefaultMotionGUID, AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)));
-            }
+            set => EditorPrefs.SetString(PrefsKeyStateDefaultMotionGUID,
+                value == null ? "" : AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)));
         }
 
         /// <summary>同レイヤー内でステート名が重複した場合にナンバリングするか</summary>
@@ -149,38 +149,64 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             set => EditorPrefs.SetString(PrefsKeyStateNameNumberingSeparator, value ?? DefaultStateNameNumberingSeparator);
         }
 
-        /// <summary>Default Motion に proxy_empty.anim を設定する</summary>
+        /// <summary>新規遷移・条件追加時に使うパラメーター名（空なら自動付与しない／先頭パラメーターへフォールバック）。</summary>
+        public static string DefaultConditionParameter
+        {
+            get => EditorPrefs.GetString(PrefsKeyDefaultConditionParameter, "");
+            set => EditorPrefs.SetString(PrefsKeyDefaultConditionParameter, value ?? "");
+        }
+
+        public static AnimatorConditionMode DefaultConditionMode
+        {
+            get => (AnimatorConditionMode)EditorPrefs.GetInt(PrefsKeyDefaultConditionMode, (int)AnimatorConditionMode.If);
+            set => EditorPrefs.SetInt(PrefsKeyDefaultConditionMode, (int)value);
+        }
+
+        public static float DefaultConditionThreshold
+        {
+            get => EditorPrefs.GetFloat(PrefsKeyDefaultConditionThreshold, 0f);
+            set => EditorPrefs.SetFloat(PrefsKeyDefaultConditionThreshold, value);
+        }
+
+        /// <summary>
+        /// 新規 BlendTree の初期パラメーター（空なら触らない）。
+        /// 作成時の blendParameter、Direct 先頭要素、2D へ初めて切り替えたときの X/Y に使う。
+        /// </summary>
+        public static string DefaultBlendTreeParameter
+        {
+            get => EditorPrefs.GetString(PrefsKeyDefaultBlendTreeParameter, "");
+            set => EditorPrefs.SetString(PrefsKeyDefaultBlendTreeParameter, value ?? "");
+        }
+
+        /// <summary>旧設定（Y 単独）。新規 UI では使わず、読み取り互換のため残す。</summary>
+        public static string DefaultBlendTreeParameterY
+        {
+            get => EditorPrefs.GetString(PrefsKeyDefaultBlendTreeParameterY, "");
+            set => EditorPrefs.SetString(PrefsKeyDefaultBlendTreeParameterY, value ?? "");
+        }
+
         public static void SetProxyEmptyAsDefaultMotion()
         {
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(ProxyEmptyAnimPath);
             if (clip != null)
-            {
                 StateDefaultMotion = clip;
-            }
             else
-            {
                 Debug.LogWarning($"[AnimatorDefaultSetting] proxy_empty.anim が見つかりません: {ProxyEmptyAnimPath}");
-            }
         }
 
         [InitializeOnLoadMethod]
         private static void Initialize()
         {
-#if UNITY_2022_2_OR_NEWER
             ObjectChangeEvents.changesPublished += OnChangesPublished;
-#endif
         }
 
-#if UNITY_2022_2_OR_NEWER
         private static void OnChangesPublished(ref ObjectChangeEventStream stream)
         {
-            if (!Enabled) return;
-
-            // 同一ストリーム内の複数ステート／トランジション作成はコピペ・複製とみなし、
-            // デフォルト上書きで Has Exit Time 等が消えないようにする。
             var createdStateIds = new List<int>();
             var createdTransitionIds = new List<int>();
+            var createdEntryTransitionIds = new List<int>();
             var createdStateMachineIds = new List<int>();
+            var createdBlendTreeIds = new List<int>();
             var changedTransitionIds = new List<int>();
 
             for (int i = 0; i < stream.length; i++)
@@ -189,13 +215,24 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 if (kind == ObjectChangeKind.CreateAssetObject)
                 {
                     stream.GetCreateAssetObjectEvent(i, out var args);
-                    var obj = EditorUtility.InstanceIDToObject(args.instanceId);
-                    if (obj is AnimatorState)
-                        createdStateIds.Add(args.instanceId);
-                    else if (obj is AnimatorStateTransition)
-                        createdTransitionIds.Add(args.instanceId);
-                    else if (obj is AnimatorStateMachine)
-                        createdStateMachineIds.Add(args.instanceId);
+                    switch (EditorUtility.InstanceIDToObject(args.instanceId))
+                    {
+                        case AnimatorState _:
+                            createdStateIds.Add(args.instanceId);
+                            break;
+                        case AnimatorStateTransition _:
+                            createdTransitionIds.Add(args.instanceId);
+                            break;
+                        case AnimatorTransition _:
+                            createdEntryTransitionIds.Add(args.instanceId);
+                            break;
+                        case AnimatorStateMachine _:
+                            createdStateMachineIds.Add(args.instanceId);
+                            break;
+                        case BlendTree _:
+                            createdBlendTreeIds.Add(args.instanceId);
+                            break;
+                    }
                 }
                 else if (kind == ObjectChangeKind.ChangeAssetObjectProperties)
                 {
@@ -205,72 +242,86 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 }
             }
 
+            // 同一ストリーム内の複数ステート／トランジション作成はコピペ・複製とみなし、
+            // デフォルト上書きで Has Exit Time 等が消えないようにする。
             var isGraphPasteOrDuplicate =
                 (createdStateIds.Count >= 1 && createdTransitionIds.Count >= 1)
                 || createdStateIds.Count > 1
-                || createdTransitionIds.Count > 1;
+                || createdTransitionIds.Count > 1
+                || createdBlendTreeIds.Count > 1;
 
             if (isGraphPasteOrDuplicate)
                 _graphPasteGraceUntil = EditorApplication.timeSinceStartup + 0.75;
 
-            var skipTransitionAutoDefaults = isGraphPasteOrDuplicate
-                || EditorApplication.timeSinceStartup < _graphPasteGraceUntil;
+            var skipTransitionAutoDefaults = isGraphPasteOrDuplicate || InPasteGrace();
 
-            foreach (var instanceId in createdStateIds)
+            // BlendTree / 遷移条件の既定パラメーターは Enabled に関わらず適用する
+            DeferEach(createdBlendTreeIds, id =>
             {
-                var id = instanceId;
-                EditorApplication.delayCall += () =>
+                if (ScriptAppliedBlendTreeInstanceIds.Remove(id)) return;
+                if (isGraphPasteOrDuplicate || InPasteGrace()) return;
+                if (EditorUtility.InstanceIDToObject(id) is BlendTree tree)
+                    ApplyDefaultsToBlendTree(tree);
+            });
+
+            DeferEach(createdEntryTransitionIds, id =>
+            {
+                if (skipTransitionAutoDefaults || InPasteGrace()) return;
+                if (EditorUtility.InstanceIDToObject(id) is AnimatorTransition tr)
+                    ApplyDefaultConditionIfEmpty(tr);
+            });
+
+            if (!Enabled)
+            {
+                // Enabled オフでも遷移条件の既定だけは付ける（Duration 等は Enabled のときだけ）
+                DeferEach(createdTransitionIds, id =>
                 {
-                    if (ConsumeSuppressedInstanceId(ScriptAppliedStateInstanceIds, id)) return;
-                    // グラフのコピペ／複製では既存設定を維持する
-                    if (isGraphPasteOrDuplicate) return;
-                    var state = EditorUtility.InstanceIDToObject(id) as AnimatorState;
-                    ApplyDefaultsToState(state);
-                };
+                    if (ScriptAppliedTransitionInstanceIds.Remove(id)) return;
+                    if (skipTransitionAutoDefaults || InPasteGrace()) return;
+                    if (EditorUtility.InstanceIDToObject(id) is AnimatorStateTransition tr)
+                        ApplyDefaultConditionIfEmpty(tr);
+                });
+                return;
             }
 
-            foreach (var instanceId in createdTransitionIds)
+            DeferEach(createdStateIds, id =>
             {
-                var id = instanceId;
-                EditorApplication.delayCall += () =>
-                {
-                    if (ConsumeSuppressedInstanceId(ScriptAppliedTransitionInstanceIds, id)) return;
-                    if (skipTransitionAutoDefaults
-                        || EditorApplication.timeSinceStartup < _graphPasteGraceUntil)
-                        return;
-                    var tr = EditorUtility.InstanceIDToObject(id) as AnimatorStateTransition;
-                    // Make Transition 等の単発作成のみ。Unity 初期値のばらつきに備え fresh 判定は緩める。
-                    ApplyDefaultsToTransition(tr, requireFreshUnityDefaults: false);
-                };
-            }
+                if (ScriptAppliedStateInstanceIds.Remove(id)) return;
+                // グラフのコピペ／複製では既存設定を維持する
+                if (isGraphPasteOrDuplicate) return;
+                ApplyDefaultsToState(EditorUtility.InstanceIDToObject(id) as AnimatorState);
+            });
 
-            foreach (var instanceId in createdStateMachineIds)
+            DeferEach(createdTransitionIds, id =>
             {
-                var id = instanceId;
-                EditorApplication.delayCall += () =>
-                {
-                    var sm = EditorUtility.InstanceIDToObject(id) as AnimatorStateMachine;
-                    ApplyDefaultsToNewLayer(sm);
-                };
-            }
+                if (ScriptAppliedTransitionInstanceIds.Remove(id)) return;
+                if (skipTransitionAutoDefaults || InPasteGrace()) return;
+                // Make Transition 等の単発作成のみ。Unity 初期値のばらつきに備え fresh 判定は緩める。
+                ApplyDefaultsToTransition(EditorUtility.InstanceIDToObject(id) as AnimatorStateTransition, requireFreshUnityDefaults: false);
+            });
+
+            DeferEach(createdStateMachineIds, id =>
+                ApplyDefaultsToNewLayer(EditorUtility.InstanceIDToObject(id) as AnimatorStateMachine));
 
             // コピペ直後のプロパティ反映ではデフォルト適用しない
             if (skipTransitionAutoDefaults)
                 return;
 
-            foreach (var instanceId in changedTransitionIds)
+            DeferEach(changedTransitionIds, id =>
             {
-                var id = instanceId;
-                EditorApplication.delayCall += () =>
-                {
-                    if (ConsumeSuppressedInstanceId(ScriptAppliedTransitionInstanceIds, id)) return;
-                    if (EditorApplication.timeSinceStartup < _graphPasteGraceUntil) return;
-                    var tr = EditorUtility.InstanceIDToObject(id) as AnimatorStateTransition;
-                    ApplyDefaultsToTransition(tr, requireFreshUnityDefaults: true);
-                };
-            }
+                if (ScriptAppliedTransitionInstanceIds.Remove(id)) return;
+                if (InPasteGrace()) return;
+                ApplyDefaultsToTransition(EditorUtility.InstanceIDToObject(id) as AnimatorStateTransition, requireFreshUnityDefaults: true);
+            });
         }
-#endif
+
+        private static bool InPasteGrace() => EditorApplication.timeSinceStartup < _graphPasteGraceUntil;
+
+        private static void DeferEach(List<int> instanceIds, Action<int> action)
+        {
+            foreach (var id in instanceIds)
+                EditorApplication.delayCall += () => action(id);
+        }
 
         /// <summary>
         /// <see cref="AnimatorBinding"/> 等、API でステートを作成した直後に呼び出す。
@@ -282,30 +333,29 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             ApplyDefaultsToState(state, requireFreshUnityDefaults: false);
         }
 
-        /// <summary>
-        /// <see cref="AnimatorBinding"/> 等、API で遷移を作成した直後に呼び出す。
-        /// </summary>
+        /// <summary><see cref="AnimatorBinding"/> 等、API で遷移を作成した直後に呼び出す。</summary>
         public static void ApplyDefaultsToTransitionFromScript(AnimatorStateTransition transition)
         {
             SuppressNextEventAutoApply(ScriptAppliedTransitionInstanceIds, transition);
             ApplyDefaultsToTransition(transition, requireFreshUnityDefaults: false);
         }
 
-        private static void SuppressNextEventAutoApply<T>(HashSet<int> suppressedIds, T obj) where T : UnityEngine.Object
+        /// <summary>スクリプトで BlendTree を作成した直後に呼び出す。</summary>
+        public static void ApplyDefaultsToBlendTreeFromScript(BlendTree tree)
         {
-            if (obj == null) return;
-            suppressedIds.Add(obj.GetInstanceID());
+            SuppressNextEventAutoApply(ScriptAppliedBlendTreeInstanceIds, tree);
+            ApplyDefaultsToBlendTree(tree);
         }
 
-        private static bool ConsumeSuppressedInstanceId(HashSet<int> suppressedIds, int instanceId)
+        private static void SuppressNextEventAutoApply(HashSet<int> suppressedIds, UnityEngine.Object obj)
         {
-            return suppressedIds.Remove(instanceId);
+            if (obj != null)
+                suppressedIds.Add(obj.GetInstanceID());
         }
 
         private static void ApplyDefaultsToState(AnimatorState state, bool requireFreshUnityDefaults = true)
         {
-            if (!Enabled) return;
-            if (state == null) return;
+            if (!Enabled || state == null) return;
             if (requireFreshUnityDefaults && !ShouldApplyDefaultsToState(state)) return;
 
             Undo.RecordObject(state, "Animator Default Setting");
@@ -318,7 +368,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
             if (StateNameNumberingEnabled)
             {
-                var stateMachine = GetParentStateMachine(state);
+                var stateMachine = AnimatorAssetQueries.FindParentStateMachine(state);
                 if (stateMachine != null)
                     state.name = GetUniqueStateName(stateMachine, state, state.name);
             }
@@ -337,43 +387,13 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             // D&D で AnimationClip から State を作ると、作成直後から motion が設定済みになる。
             // ここで motion の有無を条件にすると「新規 State」でも適用がスキップされるため判定に使わない。
-            if (state.writeDefaultValues != true) return false;
-            if (state.mirror != false) return false;
-            if (!Mathf.Approximately(state.speed, 1f)) return false;
-            return true;
+            return state.writeDefaultValues && !state.mirror && Mathf.Approximately(state.speed, 1f);
         }
 
-        /// <summary>ステートが属する直接の親ステートマシン（同レイヤー内のSubStateは別扱い）を取得</summary>
-        private static AnimatorStateMachine GetParentStateMachine(AnimatorState state)
-        {
-            var path = AssetDatabase.GetAssetPath(state);
-            if (string.IsNullOrEmpty(path)) return null;
-            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
-            if (controller == null) return null;
-
-            foreach (var layer in controller.layers)
-            {
-                var found = FindStateMachineContainingState(layer.stateMachine, state);
-                if (found != null) return found;
-            }
-            return null;
-        }
-
-        private static AnimatorStateMachine FindStateMachineContainingState(AnimatorStateMachine sm, AnimatorState target)
-        {
-            foreach (var s in sm.states)
-            {
-                if (s.state == target) return sm;
-            }
-            foreach (var sub in sm.stateMachines)
-            {
-                var found = FindStateMachineContainingState(sub.stateMachine, target);
-                if (found != null) return found;
-            }
-            return null;
-        }
-
-        /// <summary>同レイヤー内（同一ステートマシン内・SubStateの子は除く）で重複しなければそのまま、重複時はナンバリング。既存のナンバリング形式も検知する。対象ステート自身は重複カウントから除外する。</summary>
+        /// <summary>
+        /// 同一ステートマシン内（SubState の子は除く）で重複しなければそのまま、重複時はナンバリング。
+        /// 既存のナンバリング形式も検知する。対象ステート自身は重複カウントから除外する。
+        /// </summary>
         private static string GetUniqueStateName(AnimatorStateMachine stateMachine, AnimatorState targetState, string desiredName)
         {
             if (string.IsNullOrEmpty(desiredName)) return desiredName;
@@ -381,20 +401,17 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             var names = new HashSet<string>();
             foreach (var s in stateMachine.states)
             {
-                if (s.state == targetState) continue; // 自身は重複判定から除外
-                names.Add(s.state.name);
+                if (s.state != targetState)
+                    names.Add(s.state.name);
             }
 
             if (!names.Contains(desiredName))
                 return desiredName;
 
             var separator = string.IsNullOrEmpty(StateNameNumberingSeparator) ? DefaultStateNameNumberingSeparator : StateNameNumberingSeparator;
-            var escapedSep = Regex.Escape(separator);
 
-            // 既に "ベース名 + 区切り + 数字" の形式かどうかを検知
-            var numberedPattern = new Regex(@"^(.+)" + escapedSep + @"(\d+)$");
             var baseName = desiredName;
-            var match = numberedPattern.Match(desiredName);
+            var match = Regex.Match(desiredName, @"^(.+)" + Regex.Escape(separator) + @"(\d+)$");
             if (match.Success)
                 baseName = match.Groups[1].Value;
 
@@ -403,12 +420,9 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             {
                 if (n == baseName)
                     usedNumbers.Add(0);
-                else if (n.StartsWith(baseName + separator))
-                {
-                    var suffix = n.Substring(baseName.Length + separator.Length);
-                    if (int.TryParse(suffix, out var num))
-                        usedNumbers.Add(num);
-                }
+                else if (n.StartsWith(baseName + separator) &&
+                         int.TryParse(n.Substring(baseName.Length + separator.Length), out var num))
+                    usedNumbers.Add(num);
             }
 
             var next = 1;
@@ -418,19 +432,159 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
         private static void ApplyDefaultsToTransition(AnimatorStateTransition transition, bool requireFreshUnityDefaults = true)
         {
-            if (!Enabled) return;
             if (transition == null) return;
-            if (requireFreshUnityDefaults && !ShouldApplyDefaultsToTransition(transition)) return;
 
-            Undo.RecordObject(transition, "Animator Default Setting (Transition)");
-            transition.duration = TransitionDuration;
-            transition.hasFixedDuration = TransitionHasFixedDuration;
-            transition.hasExitTime = TransitionHasExitTime;
-            transition.exitTime = TransitionExitTime;
-            transition.offset = TransitionOffset;
-            if (AnimatorTransitionEditOperations.IsAnyStateTransition(transition))
-                transition.canTransitionToSelf = TransitionCanTransitionToSelf;
+            var applyTiming = Enabled
+                && (!requireFreshUnityDefaults || ShouldApplyDefaultsToTransition(transition));
+            if (applyTiming)
+            {
+                Undo.RecordObject(transition, "Animator Default Setting (Transition)");
+                transition.duration = TransitionDuration;
+                transition.hasFixedDuration = TransitionHasFixedDuration;
+                transition.hasExitTime = TransitionHasExitTime;
+                transition.exitTime = TransitionExitTime;
+                transition.offset = TransitionOffset;
+                if (AnimatorTransitionEditOperations.IsAnyStateTransition(transition))
+                    transition.canTransitionToSelf = TransitionCanTransitionToSelf;
+                EditorUtility.SetDirty(transition);
+            }
+
+            // 新規作成時のみ既定条件を付ける（既存遷移の Change イベントでは付けない）
+            if (!requireFreshUnityDefaults || applyTiming)
+                ApplyDefaultConditionIfEmpty(transition);
+        }
+
+        /// <summary>条件が空で、既定パラメーターが指定されていれば 1 件追加する。</summary>
+        public static void ApplyDefaultConditionIfEmpty(AnimatorTransitionBase transition)
+        {
+            if (transition == null) return;
+            if (transition.conditions != null && transition.conditions.Length > 0) return;
+            if (string.IsNullOrEmpty(DefaultConditionParameter)) return;
+
+            var controller = AnimatorTransitionEditOperations.GetController(transition);
+            if (controller != null && !ControllerHasParameter(controller, DefaultConditionParameter))
+                return;
+
+            Undo.RecordObject(transition, "Animator Default Setting (Condition)");
+            transition.AddCondition(DefaultConditionMode, DefaultConditionThreshold, DefaultConditionParameter);
             EditorUtility.SetDirty(transition);
+        }
+
+        /// <summary>新規 BlendTree に初期ブレンドパラメーター（1 つ目）を入れる。</summary>
+        public static void ApplyDefaultsToBlendTree(BlendTree tree)
+        {
+            if (tree == null) return;
+            if (string.IsNullOrEmpty(DefaultBlendTreeParameter))
+                return;
+            // 新規作成直後は空、または Unity 既定の "Blend"。手で付けた名前は触らない。
+            if (!IsUnsetBlendParameter(tree.blendParameter))
+                return;
+            if (!IsDefaultBlendTreeParameterAvailable(tree))
+                return;
+
+            Undo.RecordObject(tree, "Animator Default Setting (BlendTree)");
+            tree.blendParameter = DefaultBlendTreeParameter;
+            EditorUtility.SetDirty(tree);
+        }
+
+        /// <summary>
+        /// Blend Type を初めて 2D にしたとき、未設定の X/Y に既定パラメーターを入れる。
+        /// Unity は新規時に "Blend" を入れることがあるので、それも未設定扱いする。
+        /// </summary>
+        public static void ApplyDefaultParamsOnBlendTypeChange(BlendTree tree, BlendTreeType oldType, BlendTreeType newType)
+        {
+            if (tree == null) return;
+            if (string.IsNullOrEmpty(DefaultBlendTreeParameter)) return;
+            if (!Is2DBlendType(newType) || Is2DBlendType(oldType)) return;
+            if (!IsDefaultBlendTreeParameterAvailable(tree)) return;
+
+            var changed = false;
+            if (IsUnsetBlendParameter(tree.blendParameter))
+            {
+                tree.blendParameter = DefaultBlendTreeParameter;
+                changed = true;
+            }
+
+            if (IsUnsetBlendParameter(tree.blendParameterY))
+            {
+                tree.blendParameterY = DefaultBlendTreeParameter;
+                changed = true;
+            }
+
+            if (changed)
+                EditorUtility.SetDirty(tree);
+        }
+
+        /// <summary>
+        /// Direct の新規要素用パラメーター。2 個目以降は直前要素と同じ、先頭は既定（無ければ空）。
+        /// </summary>
+        public static string ResolveDirectBlendParameter(IReadOnlyList<ChildMotion> existing)
+        {
+            if (existing != null && existing.Count > 0)
+            {
+                var last = existing[existing.Count - 1].directBlendParameter;
+                if (!string.IsNullOrEmpty(last))
+                    return last;
+            }
+
+            return DefaultBlendTreeParameter ?? "";
+        }
+
+        public static bool Is2DBlendType(BlendTreeType type) =>
+            type == BlendTreeType.SimpleDirectional2D
+            || type == BlendTreeType.FreeformDirectional2D
+            || type == BlendTreeType.FreeformCartesian2D;
+
+        /// <summary>Unity が新規 BlendTree に付けるプレースホルダ（空 / "Blend"）か。</summary>
+        private static bool IsUnsetBlendParameter(string name) =>
+            string.IsNullOrEmpty(name) || name == "Blend";
+
+        /// <summary>BlendTree がコントローラー外（未保存など）か、既定パラメーターがコントローラーに存在するか。</summary>
+        private static bool IsDefaultBlendTreeParameterAvailable(BlendTree tree)
+        {
+            var controller = AnimatorAssetQueries.LoadController(tree);
+            return controller == null || ControllerHasParameter(controller, DefaultBlendTreeParameter);
+        }
+
+        private static bool ControllerHasParameter(AnimatorController controller, string name)
+        {
+            if (controller?.parameters == null || string.IsNullOrEmpty(name))
+                return false;
+            foreach (var p in controller.parameters)
+            {
+                if (p != null && p.name == name)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 条件追加時の初期行。既定パラメーターがあればそれを優先し、無ければコントローラー先頭を使う。
+        /// </summary>
+        public static bool TryGetPreferredConditionSeed(
+            IEnumerable<AnimatorController> controllers,
+            out string parameter,
+            out AnimatorConditionMode mode,
+            out float threshold)
+        {
+            parameter = "";
+            mode = AnimatorConditionMode.If;
+            threshold = 0f;
+            if (string.IsNullOrEmpty(DefaultConditionParameter) || controllers == null)
+                return false;
+
+            foreach (var c in controllers)
+            {
+                if (!ControllerHasParameter(c, DefaultConditionParameter))
+                    continue;
+                parameter = DefaultConditionParameter;
+                mode = DefaultConditionMode;
+                threshold = DefaultConditionThreshold;
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -443,7 +597,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             // 条件付きはユーザー設定済み／コピペ済みとみなす
             if (transition.conditions != null && transition.conditions.Length > 0)
                 return false;
-            if (transition.hasFixedDuration != true) return false;
+            if (!transition.hasFixedDuration) return false;
             if (!Mathf.Approximately(transition.offset, 0f)) return false;
 
             // Unity の「新規トランジション」初期値はバージョン・作成経路（右クリック Make Transition 等）で異なる。
@@ -460,40 +614,30 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return true;
 
             // 短いクロスフェード例（環境により 0.1 / Exit Time 付き）
-            if (Mathf.Approximately(transition.duration, 0.1f) &&
-                transition.hasExitTime &&
-                Mathf.Approximately(transition.exitTime, 0.75f))
-                return true;
-
-            return false;
+            return Mathf.Approximately(transition.duration, 0.1f) &&
+                   transition.hasExitTime &&
+                   Mathf.Approximately(transition.exitTime, 0.75f);
         }
 
         private static void ApplyDefaultsToNewLayer(AnimatorStateMachine stateMachine)
         {
-            if (stateMachine == null) return;
-
-            var path = AssetDatabase.GetAssetPath(stateMachine);
-            if (string.IsNullOrEmpty(path)) return;
-            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+            var controller = AnimatorAssetQueries.LoadController(stateMachine);
             if (controller == null) return;
 
             var layers = controller.layers;
             Undo.RecordObject(controller, "Animator Default Setting (Layer Weight)");
-            var modified = false;
 
             // レイヤー0のWeightが0なら1に設定
-            if (layers.Length > 0 && Mathf.Approximately(layers[0].defaultWeight, 0f))
-            {
+            var firstLayerFixed = layers.Length > 0 && Mathf.Approximately(layers[0].defaultWeight, 0f);
+            if (firstLayerFixed)
                 layers[0].defaultWeight = 1f;
-                modified = true;
-            }
 
             for (int i = 0; i < layers.Length; i++)
             {
                 if (layers[i].stateMachine != stateMachine) continue;
                 if (i == 0)
                 {
-                    if (modified)
+                    if (firstLayerFixed)
                     {
                         controller.layers = layers;
                         EditorUtility.SetDirty(controller);
@@ -503,7 +647,6 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 if (!Mathf.Approximately(layers[i].defaultWeight, 0f))
                     return;
                 layers[i].defaultWeight = LayerDefaultWeight;
-                modified = true;
                 controller.layers = layers;
                 EditorUtility.SetDirty(controller);
                 return;
@@ -513,57 +656,10 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         [MenuItem("SBAvatarEditor/Settings/Animator Default Setting", false, 9)]
         private static void OpenSettings()
         {
-#if UNITY_2022_2_OR_NEWER
             SettingsService.OpenUserPreferences("Samirin Editor Tools/Animator Default Setting");
-#else
-            AnimatorDefaultSettingWindow.ShowWindow();
-#endif
         }
     }
 
-#if !UNITY_2022_2_OR_NEWER
-    internal sealed class AnimatorDefaultSettingWindow : EditorWindow
-    {
-        public static void ShowWindow()
-        {
-            var w = GetWindow<AnimatorDefaultSettingWindow>("Animator Default Setting");
-            w.minSize = new Vector2(320, 320);
-        }
-
-        private void OnGUI()
-        {
-            SamirinEditorStyleHelper.DrawWithBlueBackground(() =>
-            {
-                EditorGUILayout.Space(8);
-                EditorGUILayout.HelpBox("新規ステートへの自動適用には Unity 2022.2 以降が必要です。\n以下で初期値のみ設定できます。", MessageType.Info);
-                EditorGUILayout.Space(4);
-
-                EditorGUI.BeginChangeCheck();
-                AnimatorDefaultSetting.Enabled = EditorGUILayout.Toggle("有効（2022.2以降で使用）", AnimatorDefaultSetting.Enabled);
-                AnimatorDefaultSetting.WriteDefaults = EditorGUILayout.Toggle("Write Defaults", AnimatorDefaultSetting.WriteDefaults);
-                AnimatorDefaultSetting.Mirror = EditorGUILayout.Toggle("Mirror", AnimatorDefaultSetting.Mirror);
-                AnimatorDefaultSetting.Speed = EditorGUILayout.FloatField("Speed", AnimatorDefaultSetting.Speed);
-                AnimatorDefaultSetting.StateDefaultMotion = (AnimationClip)EditorGUILayout.ObjectField("Default Motion (Clip)", AnimatorDefaultSetting.StateDefaultMotion, typeof(AnimationClip), false);
-                if (GUILayout.Button("proxy_empty を選択"))
-                    AnimatorDefaultSetting.SetProxyEmptyAsDefaultMotion();
-                EditorGUILayout.Space(4);
-                EditorGUILayout.LabelField("遷移のデフォルト", EditorStyles.boldLabel);
-                AnimatorDefaultSetting.TransitionDuration = EditorGUILayout.FloatField("Duration", AnimatorDefaultSetting.TransitionDuration);
-                AnimatorDefaultSetting.TransitionHasFixedDuration = EditorGUILayout.Toggle("Has Fixed Duration", AnimatorDefaultSetting.TransitionHasFixedDuration);
-                AnimatorDefaultSetting.TransitionHasExitTime = EditorGUILayout.Toggle("Has Exit Time", AnimatorDefaultSetting.TransitionHasExitTime);
-                AnimatorDefaultSetting.TransitionExitTime = EditorGUILayout.FloatField("Exit Time", AnimatorDefaultSetting.TransitionExitTime);
-                AnimatorDefaultSetting.TransitionOffset = EditorGUILayout.FloatField("Offset", AnimatorDefaultSetting.TransitionOffset);
-                AnimatorDefaultSetting.TransitionCanTransitionToSelf = EditorGUILayout.Toggle("Can Transition To Self (AnyState)", AnimatorDefaultSetting.TransitionCanTransitionToSelf);
-                EditorGUILayout.Space(4);
-                EditorGUILayout.LabelField("レイヤーのデフォルト", EditorStyles.boldLabel);
-                AnimatorDefaultSetting.LayerDefaultWeight = EditorGUILayout.Slider("Weight", AnimatorDefaultSetting.LayerDefaultWeight, 0f, 1f);
-                if (EditorGUI.EndChangeCheck()) { }
-            }, new Rect(0, 0, position.width, position.height));
-        }
-    }
-#endif
-
-#if UNITY_2022_2_OR_NEWER
     internal sealed class AnimatorDefaultSettingProvider : SettingsProvider
     {
         public AnimatorDefaultSettingProvider(string path, SettingsScope scope)
@@ -573,8 +669,6 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         {
             SamirinEditorStyleHelper.DrawWithBlueBackgroundForSettingsGui(() =>
             {
-                EditorGUI.BeginChangeCheck();
-
                 AnimatorDefaultSetting.Enabled = EditorGUILayout.Toggle("有効", AnimatorDefaultSetting.Enabled);
                 EditorGUILayout.Space(4);
 
@@ -583,7 +677,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 AnimatorDefaultSetting.Mirror = EditorGUILayout.Toggle("Mirror", AnimatorDefaultSetting.Mirror);
                 AnimatorDefaultSetting.Speed = EditorGUILayout.FloatField("Speed", AnimatorDefaultSetting.Speed);
                 AnimatorDefaultSetting.StateDefaultMotion = (AnimationClip)EditorGUILayout.ObjectField("Default Motion (Clip)", AnimatorDefaultSetting.StateDefaultMotion, typeof(AnimationClip), false);
-                if (GUILayout.Button("proxy_empty を選択"))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Search, "proxy_empty を選択", 28f))
                     AnimatorDefaultSetting.SetProxyEmptyAsDefaultMotion();
                 EditorGUI.EndDisabledGroup();
 
@@ -600,18 +694,28 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 EditorGUI.EndDisabledGroup();
 
                 EditorGUILayout.Space(8);
+                EditorGUILayout.LabelField("遷移条件 / BlendTree の初期パラメーター", EditorStyles.boldLabel);
+                SamirinUi.Message(
+                    "Animator ウィンドウ下部バー左でも変更できます。パラメーターが空のときは自動付与しません。",
+                    MessageType.Info);
+                AnimatorDefaultSetting.DefaultConditionParameter = EditorGUILayout.TextField("条件パラメーター", AnimatorDefaultSetting.DefaultConditionParameter);
+                AnimatorDefaultSetting.DefaultConditionMode = (AnimatorConditionMode)EditorGUILayout.EnumPopup("条件モード", AnimatorDefaultSetting.DefaultConditionMode);
+                AnimatorDefaultSetting.DefaultConditionThreshold = EditorGUILayout.FloatField("条件しきい値", AnimatorDefaultSetting.DefaultConditionThreshold);
+                AnimatorDefaultSetting.DefaultBlendTreeParameter = EditorGUILayout.TextField(
+                    "BlendTree 初期パラメーター",
+                    AnimatorDefaultSetting.DefaultBlendTreeParameter);
+
+                EditorGUILayout.Space(8);
                 EditorGUILayout.LabelField("レイヤーのデフォルト", EditorStyles.boldLabel);
                 EditorGUI.BeginDisabledGroup(!AnimatorDefaultSetting.Enabled);
                 AnimatorDefaultSetting.LayerDefaultWeight = EditorGUILayout.Slider("Weight", AnimatorDefaultSetting.LayerDefaultWeight, 0f, 1f);
                 EditorGUI.EndDisabledGroup();
 
                 EditorGUILayout.Space(8);
-                EditorGUILayout.HelpBox(
+                SamirinUi.Message(
                     "新規ステート・遷移を作成した際に、上記の値が初期設定として適用されます。\n" +
                     "Write Defaults を false にすると、VRChat 等で推奨される設定になります。",
                     MessageType.Info);
-
-                if (EditorGUI.EndChangeCheck()) { }
             });
         }
 
@@ -623,37 +727,4 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 SettingsScope.User);
         }
     }
-#endif
-
-#if !UNITY_2022_2_OR_NEWER
-    [CustomEditor(typeof(AnimatorDefaultSettingWindow))]
-    internal sealed class AnimatorDefaultSettingWindowEditor : Editor
-    {
-        public override void OnInspectorGUI()
-        {
-            EditorGUILayout.LabelField("Animator Default Setting", EditorStyles.boldLabel);
-            EditorGUILayout.Space(4);
-            AnimatorDefaultSetting.Enabled = EditorGUILayout.Toggle("有効", AnimatorDefaultSetting.Enabled);
-            EditorGUI.BeginDisabledGroup(!AnimatorDefaultSetting.Enabled);
-            AnimatorDefaultSetting.WriteDefaults = EditorGUILayout.Toggle("Write Defaults", AnimatorDefaultSetting.WriteDefaults);
-            AnimatorDefaultSetting.Mirror = EditorGUILayout.Toggle("Mirror", AnimatorDefaultSetting.Mirror);
-            AnimatorDefaultSetting.Speed = EditorGUILayout.FloatField("Speed", AnimatorDefaultSetting.Speed);
-            AnimatorDefaultSetting.StateDefaultMotion = (AnimationClip)EditorGUILayout.ObjectField("Default Motion (Clip)", AnimatorDefaultSetting.StateDefaultMotion, typeof(AnimationClip), false);
-            if (GUILayout.Button("proxy_empty を選択"))
-                AnimatorDefaultSetting.SetProxyEmptyAsDefaultMotion();
-            EditorGUILayout.Space(4);
-            EditorGUILayout.LabelField("遷移のデフォルト", EditorStyles.miniBoldLabel);
-            AnimatorDefaultSetting.TransitionDuration = EditorGUILayout.FloatField("Duration", AnimatorDefaultSetting.TransitionDuration);
-            AnimatorDefaultSetting.TransitionHasFixedDuration = EditorGUILayout.Toggle("Has Fixed Duration", AnimatorDefaultSetting.TransitionHasFixedDuration);
-            AnimatorDefaultSetting.TransitionHasExitTime = EditorGUILayout.Toggle("Has Exit Time", AnimatorDefaultSetting.TransitionHasExitTime);
-            AnimatorDefaultSetting.TransitionExitTime = EditorGUILayout.FloatField("Exit Time", AnimatorDefaultSetting.TransitionExitTime);
-            AnimatorDefaultSetting.TransitionOffset = EditorGUILayout.FloatField("Offset", AnimatorDefaultSetting.TransitionOffset);
-            AnimatorDefaultSetting.TransitionCanTransitionToSelf = EditorGUILayout.Toggle("Can Transition To Self (AnyState)", AnimatorDefaultSetting.TransitionCanTransitionToSelf);
-            EditorGUILayout.Space(4);
-            EditorGUILayout.LabelField("レイヤーのデフォルト", EditorStyles.miniBoldLabel);
-            AnimatorDefaultSetting.LayerDefaultWeight = EditorGUILayout.Slider("Weight", AnimatorDefaultSetting.LayerDefaultWeight, 0f, 1f);
-            EditorGUI.EndDisabledGroup();
-        }
-    }
-#endif
 }

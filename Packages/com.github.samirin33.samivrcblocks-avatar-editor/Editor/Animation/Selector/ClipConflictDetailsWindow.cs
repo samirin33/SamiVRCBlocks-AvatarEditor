@@ -1,10 +1,10 @@
 #if UNITY_EDITOR
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using Samirin33.Editor;
+using Samirin33.AvatarEditor.Animation.Editor;
 
 namespace Samirin33.SamirinVRCUtility.AvatarEditor
 {
@@ -29,7 +29,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
     /// <summary>
     /// 多レイヤー競合している Transform パス＋属性の詳細を表示する専用ウィンドウ。
-    /// 選択Clipの競合パスごとにボックスで囲み、最後のオブジェクト名・コンフリクト先をクリックで選択可能にする。
+    /// 選択Clipの競合パスごとにセクションで区切り、最後のオブジェクト名・コンフリクト先をクリックで選択可能にする。
     /// </summary>
     internal class ClipConflictDetailsWindow : EditorWindow
     {
@@ -40,12 +40,8 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private GUIStyle _clickableLabelStyle;
 
-        private void EnsureStyles()
-        {
-            if (_clickableLabelStyle != null) return;
-            var labelSource = EditorStyles.label;
-            _clickableLabelStyle = labelSource != null ? new GUIStyle(labelSource) { richText = true } : null;
-        }
+        private GUIStyle ClickableLabelStyle =>
+            _clickableLabelStyle ??= new GUIStyle(EditorStyles.label) { richText = true };
 
         public static void Open(AnimationClip clip, IReadOnlyList<ConflictEntry> entries, GameObject root)
         {
@@ -60,29 +56,24 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private void OnEnable()
         {
-            Undo.undoRedoPerformed += RefreshConflictEntries;
+            Undo.undoRedoPerformed += OnUndoRedo;
         }
 
         private void OnDisable()
         {
-            Undo.undoRedoPerformed -= RefreshConflictEntries;
+            Undo.undoRedoPerformed -= OnUndoRedo;
             AnimationClipSelectorStateManager.FlushPendingSave();
         }
 
-        private void RefreshConflictEntries()
+        private void OnUndoRedo()
         {
             AnimationClipSelectorStateManager.RequestSave();
             RebuildConflictEntries();
             AnimationClipSelector.RefreshOpenMissingBindingWindows();
         }
 
-        /// <summary>Preferences から無視を戻したときなど、ウィンドウ外から一覧を更新する。</summary>
-        internal void RefreshConflictEntriesFromOutside()
-        {
-            RebuildConflictEntries();
-        }
-
-        private void RebuildConflictEntries()
+        /// <summary>現在の Controller・無視設定から一覧を作り直す。Preferences から無視を戻したときなどウィンドウ外からも呼ぶ。</summary>
+        internal void RebuildConflictEntries()
         {
             if (_clip == null || _root == null) return;
             var entries = AnimationClipSelector.GetConflictEntriesForClip(_clip, _root);
@@ -92,7 +83,6 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private void OnGUI()
         {
-            EnsureStyles();
             SamirinEditorStyleHelper.DrawWithBlueBackground(() =>
             {
                 EditorGUILayout.LabelField("多レイヤー競合の詳細", EditorStyles.boldLabel);
@@ -129,25 +119,12 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 foreach (var e in toRemoveEntries)
                     _entries.Remove(e);
                 foreach (var (target, clip) in toRemoveClips)
-                {
-                    if (target?.Clips != null) target.Clips.Remove(clip);
-                }
+                    target?.Clips?.Remove(clip);
 
-                var emptyEntries = new List<ConflictEntry>();
-                foreach (var entry in _entries)
-                {
-                    if (entry?.Targets == null) { emptyEntries.Add(entry); continue; }
-                    var hasAnyClip = false;
-                    foreach (var t in entry.Targets)
-                    {
-                        if (t?.Clips != null && t.Clips.Count > 0) { hasAnyClip = true; break; }
-                    }
-                    if (!hasAnyClip) emptyEntries.Add(entry);
-                }
-                foreach (var e in emptyEntries)
-                    _entries.Remove(e);
+                var emptyCount = _entries.RemoveAll(entry =>
+                    entry?.Targets == null || !entry.Targets.Any(t => t?.Clips != null && t.Clips.Count > 0));
 
-                if (toRemoveEntries.Count > 0 || toRemoveClips.Count > 0 || emptyEntries.Count > 0)
+                if (toRemoveEntries.Count > 0 || toRemoveClips.Count > 0 || emptyCount > 0)
                     Repaint();
                 EditorGUILayout.EndScrollView();
             }, new Rect(0, 0, position.width, position.height));
@@ -155,8 +132,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private void DrawConflictEntry(ConflictEntry entry, List<ConflictEntry> toRemoveEntries, List<(ConflictTargetInfo target, AnimationClip clip)> toRemoveClips)
         {
-            var outerStyle = GUI.skin != null && GUI.skin.box != null ? GUI.skin.box : EditorStyles.helpBox;
-            EditorGUILayout.BeginVertical(outerStyle);
+            SamirinUi.BeginSection();
 
             SamirinEditorStyleHelper.DrawWithDefaultFont(() =>
             {
@@ -168,25 +144,25 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                     pathLabel += $" [{entry.TypeName}]";
 
                 var pathRect = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
-                var pathBtnStyle = _clickableLabelStyle ?? EditorStyles.label;
-                if (GUI.Button(pathRect, pathLabel, pathBtnStyle))
+                if (GUI.Button(pathRect, pathLabel, ClickableLabelStyle))
                 {
                     SelectTransformAtPath(entry.Path);
-                    AnimationClipSelector.SetAnimationWindowToClip(_clip);
+                    AnimationWindowHelper.EnsureAnimationWindowOpenAndSetClip(_clip);
                 }
                 if (pathRect.Contains(Event.current.mousePosition))
                     EditorGUIUtility.AddCursorRect(pathRect, MouseCursor.Link);
 
                 EditorGUILayout.Space(4);
 
-                if (GUILayout.Button(new GUIContent(
-                        "このコンフリクトを無視する",
-                        "この Controller では、このパス＋属性の競合警告を出さないようにします。Preferences の Animation Clip Selector から戻せます。"),
-                    GUILayout.MinWidth(180)))
+                EditorGUILayout.BeginHorizontal();
+                GUILayout.FlexibleSpace();
+                if (SamirinUi.IconButton(SamirinUi.Icons.Hidden,
+                        "このコンフリクトを無視する: この Controller では、このパス＋属性の競合警告を出さないようにします。Preferences の Animation Clip Selector から戻せます。", 28f))
                 {
                     if (AnimationClipSelector.IgnoreConflict(_root, entry.Path, entry.PropertyName, entry.TypeName))
                         toRemoveEntries.Add(entry);
                 }
+                EditorGUILayout.EndHorizontal();
 
                 EditorGUILayout.Space(4);
 
@@ -201,44 +177,30 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
                     EditorGUILayout.LabelField($"選択 Clip（{selfTarget.LayerName} レイヤー）", EditorStyles.miniBoldLabel);
 
-                    if (GUILayout.Button($"{selfTarget.LayerName}レイヤー側からすべて削除", GUILayout.MinWidth(180)))
+                    if (SamirinUi.IconButton(SamirinUi.Icons.Delete, $"{selfTarget.LayerName}レイヤー側からすべて削除", 28f)
+                        && RemoveBindingFromClips(selfTarget.Clips, entry.Path, entry.PropertyName, $"{selfTarget.LayerName}レイヤー側から競合プロパティを削除"))
                     {
-                        if (RemoveBindingFromClips(selfTarget.Clips, entry.Path, entry.PropertyName, $"{selfTarget.LayerName}レイヤー側から競合プロパティを削除"))
-                        {
-                            toRemoveEntries.Add(entry);
-                            SelectTransformAtPath(entry.Path);
-                            AnimationClipSelector.InvalidatePathConflictCache();
-                        }
+                        toRemoveEntries.Add(entry);
+                        OnBindingRemoved(entry);
                     }
 
-                    EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                    SamirinUi.BeginSection();
 
                     foreach (var clip in selfTarget.Clips)
                     {
-                        EditorGUILayout.BeginHorizontal();
-
                         if (clip == null) continue;
-                        var lineBtnStyle = _clickableLabelStyle ?? EditorStyles.label;
-                        if (GUILayout.Button("  • " + clip.name, lineBtnStyle))
-                        {
-                            SelectTransformAtPath(entry.Path);
-                            AnimationClipSelector.SetAnimationWindowToClip(clip);
-                        }
-
+                        EditorGUILayout.BeginHorizontal();
+                        DrawClipLink(clip, entry.Path);
                         GUILayout.FlexibleSpace();
 
-                        if (_clip != null && selfTarget.Clips.Contains(_clip) &&
-                            GUILayout.Button("選択 Clip から削除", GUILayout.MinWidth(140)))
+                        if (_clip != null && selfTarget.Clips.Contains(_clip)
+                            && SamirinUi.IconButton(SamirinUi.Icons.Delete, "選択 Clip から削除", 24f)
+                            && RemoveBindingFromClip(_clip, entry.Path, entry.PropertyName, "選択 Clip から競合プロパティを削除"))
                         {
-                            if (RemoveBindingFromClip(_clip, entry.Path, entry.PropertyName, "選択 Clip から競合プロパティを削除"))
-                            {
-                                EditorUtility.SetDirty(_clip);
-                                toRemoveEntries.Add(entry);
-                                SelectTransformAtPath(entry.Path);
-                                AnimationClipSelector.InvalidatePathConflictCache();
-                            }
+                            toRemoveEntries.Add(entry);
+                            OnBindingRemoved(entry);
                         }
-                        
+
                         EditorGUILayout.EndHorizontal();
                     }
 
@@ -255,73 +217,69 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
                 EditorGUILayout.LabelField("他レイヤーで同じパスを制御している Clip", EditorStyles.miniBoldLabel);
 
-                if (GUILayout.Button("他レイヤー側からすべて削除", GUILayout.MinWidth(180)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "他レイヤー側からすべて削除", 28f))
                 {
                     var anyRemoved = false;
-                    if (entry.Targets != null)
+                    foreach (var target in entry.Targets)
                     {
-                        foreach (var target in entry.Targets)
+                        if (target?.Clips == null) continue;
+                        foreach (var clip in target.Clips)
                         {
-                            if (target?.Clips == null) continue;
-                            foreach (var clip in target.Clips)
-                            {
-                                if (clip == null) continue;
-                                if (RemoveBindingFromClip(clip, entry.Path, entry.PropertyName, "他レイヤー側から競合プロパティを削除"))
-                                {
-                                    anyRemoved = true;
-                                    toRemoveClips.Add((target, clip));
-                                    EditorUtility.SetDirty(clip);
-                                }
-                            }
+                            if (!RemoveBindingFromClip(clip, entry.Path, entry.PropertyName, "他レイヤー側から競合プロパティを削除"))
+                                continue;
+                            anyRemoved = true;
+                            toRemoveClips.Add((target, clip));
                         }
                     }
 
                     if (anyRemoved)
                     {
                         toRemoveEntries.Add(entry);
-                        SelectTransformAtPath(entry.Path);
-                        AnimationClipSelector.InvalidatePathConflictCache();
+                        OnBindingRemoved(entry);
                     }
                 }
 
-                if (entry.Targets != null)
+                foreach (var target in entry.Targets)
                 {
-                    foreach (var target in entry.Targets)
+                    if (target?.Clips == null || target.Clips.Count == 0) continue;
+
+                    EditorGUILayout.Space(4);
+                    SamirinUi.BeginSection();
+                    EditorGUILayout.LabelField(target.LayerName, EditorStyles.boldLabel);
+
+                    foreach (var clip in target.Clips)
                     {
-                        if (target?.Clips == null || target.Clips.Count == 0) continue;
+                        if (clip == null) continue;
+                        EditorGUILayout.BeginHorizontal();
+                        DrawClipLink(clip, entry.Path);
 
-                        EditorGUILayout.Space(4);
-                        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                        EditorGUILayout.LabelField(target.LayerName, EditorStyles.boldLabel);
-
-                        foreach (var clip in target.Clips)
+                        if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "この Clip から削除", 24f)
+                            && RemoveBindingFromClip(clip, entry.Path, entry.PropertyName, "競合 Clip からプロパティを削除"))
                         {
-                            if (clip == null) continue;
-                            EditorGUILayout.BeginHorizontal();
-                            var lineBtnStyle = _clickableLabelStyle ?? EditorStyles.label;
-                            if (GUILayout.Button("  • " + clip.name, lineBtnStyle))
-                            {
-                                SelectTransformAtPath(entry.Path);
-                                AnimationClipSelector.SetAnimationWindowToClip(clip);
-                            }
-
-                            if (GUILayout.Button("この Clip から削除", GUILayout.Width(120)))
-                            {
-                                if (RemoveBindingFromClip(clip, entry.Path, entry.PropertyName, "競合 Clip からプロパティを削除"))
-                                {
-                                    toRemoveClips.Add((target, clip));
-                                    EditorUtility.SetDirty(clip);
-                                    SelectTransformAtPath(entry.Path);
-                                    AnimationClipSelector.InvalidatePathConflictCache();
-                                }
-                            }
-                            EditorGUILayout.EndHorizontal();
+                            toRemoveClips.Add((target, clip));
+                            OnBindingRemoved(entry);
                         }
-                        EditorGUILayout.EndVertical();
+                        EditorGUILayout.EndHorizontal();
                     }
+                    EditorGUILayout.EndVertical();
                 }
             });
             EditorGUILayout.EndVertical();
+        }
+
+        private void DrawClipLink(AnimationClip clip, string path)
+        {
+            if (GUILayout.Button("  • " + clip.name, ClickableLabelStyle))
+            {
+                SelectTransformAtPath(path);
+                AnimationWindowHelper.EnsureAnimationWindowOpenAndSetClip(clip);
+            }
+        }
+
+        private void OnBindingRemoved(ConflictEntry entry)
+        {
+            SelectTransformAtPath(entry.Path);
+            AnimationClipSelector.InvalidatePathConflictCache();
         }
 
         private List<ConflictTargetInfo> BuildFallbackSelfTargets()
@@ -343,17 +301,11 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         {
             var anyRemoved = false;
             foreach (var clip in clips)
-            {
-                if (clip == null) continue;
-                if (!RemoveBindingFromClip(clip, path, propertyName, undoName))
-                    continue;
-                EditorUtility.SetDirty(clip);
-                anyRemoved = true;
-            }
-
+                anyRemoved |= RemoveBindingFromClip(clip, path, propertyName, undoName);
             return anyRemoved;
         }
 
+        /// <summary>指定パス＋属性のカーブを削除する。削除した場合は Clip を Dirty にして true。</summary>
         private static bool RemoveBindingFromClip(AnimationClip clip, string path, string propertyName, string undoName)
         {
             if (clip == null) return false;
@@ -375,27 +327,22 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 removed = true;
             }
 
+            if (removed)
+                EditorUtility.SetDirty(clip);
             return removed;
         }
 
         private void SelectTransformAtPath(string path)
         {
-            if (_root == null || string.IsNullOrEmpty(path))
+            var t = _root != null && !string.IsNullOrEmpty(path) ? _root.transform.Find(path) : null;
+            if (t == null)
             {
                 Selection.activeGameObject = _root;
                 return;
             }
 
-            var t = _root.transform.Find(path);
-            if (t != null)
-            {
-                Selection.activeGameObject = t.gameObject;
-                EditorGUIUtility.PingObject(t.gameObject);
-            }
-            else
-            {
-                Selection.activeGameObject = _root;
-            }
+            Selection.activeGameObject = t.gameObject;
+            EditorGUIUtility.PingObject(t.gameObject);
         }
     }
 }

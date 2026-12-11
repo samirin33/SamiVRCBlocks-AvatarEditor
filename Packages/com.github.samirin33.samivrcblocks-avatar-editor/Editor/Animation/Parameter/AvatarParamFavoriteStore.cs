@@ -23,16 +23,10 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (_favorites != null)
                 return _favorites;
 
-            _favorites = new HashSet<string>();
             try
             {
-                string json = EditorPrefs.GetString(_prefsKey, "[]");
-                var list = JsonUtility.FromJson<Wrapper>(json);
-                if (list?.names != null)
-                {
-                    foreach (var n in list.names)
-                        _favorites.Add(n);
-                }
+                var list = JsonUtility.FromJson<Wrapper>(EditorPrefs.GetString(_prefsKey, "[]"));
+                _favorites = list?.names != null ? new HashSet<string>(list.names) : new HashSet<string>();
             }
             catch
             {
@@ -40,13 +34,6 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             }
 
             return _favorites;
-        }
-
-        void Save()
-        {
-            var set = GetFavoriteSet();
-            var w = new Wrapper { names = new List<string>(set) };
-            EditorPrefs.SetString(_prefsKey, JsonUtility.ToJson(w));
         }
 
         public bool IsFavorite(string parameterName) => GetFavoriteSet().Contains(parameterName);
@@ -58,9 +45,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 set.Add(parameterName);
             else
                 set.Remove(parameterName);
-            Save();
+            EditorPrefs.SetString(_prefsKey, JsonUtility.ToJson(new Wrapper { names = new List<string>(set) }));
         }
-
-        public void ClearCache() => _favorites = null;
     }
 }

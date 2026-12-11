@@ -26,7 +26,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             {
                 EditorGUILayout.Space(4);
                 var helpRect = EditorGUILayout.GetControlRect(false, 52);
-                EditorGUI.HelpBox(helpRect,
+                SamirinUi.Message(helpRect,
                     "Constraint置換時に、親階層のAnimatorに含まれるAnimationClipのバインディングを自動で置換先にリバインドするかどうかを設定します。",
                     MessageType.Info);
                 EditorGUILayout.Space(4);

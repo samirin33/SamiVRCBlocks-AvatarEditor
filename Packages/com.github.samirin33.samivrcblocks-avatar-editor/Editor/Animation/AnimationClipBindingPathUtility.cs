@@ -1,16 +1,12 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Samirin33.AvatarEditor.Animation.Editor
 {
-    public struct AnimationClipPathReplaceRule
-    {
-        public string from;
-        public string to;
-    }
-
     /// <summary>
     /// AnimationClip のバインドパス検出・置換・削除の共通処理。
     /// ヒエラルキー監視は AnimationClipBindingPathUtility.HierarchyWatcher.cs。
@@ -19,19 +15,15 @@ namespace Samirin33.AvatarEditor.Animation.Editor
     {
         public static IReadOnlyList<string> GetMissingBindingPaths(Transform root, AnimationClip clip)
         {
-            var missingPaths = new HashSet<string>();
             if (root == null || clip == null)
-                return missingPaths.ToList();
+                return new List<string>();
 
-            foreach (var path in CollectBindingPaths(clip))
-            {
-                if (string.IsNullOrEmpty(path))
-                    continue;
-                if (root.Find(path) == null)
-                    missingPaths.Add(path);
-            }
-
-            return missingPaths.OrderBy(p => p).ToList();
+            return AllBindings(clip)
+                .Select(b => b.path)
+                .Where(path => !string.IsNullOrEmpty(path) && root.Find(path) == null)
+                .Distinct()
+                .OrderBy(p => p)
+                .ToList();
         }
 
         public static int GetMissingBindingPathCount(Transform root, AnimationClip clip)
@@ -41,22 +33,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
         public static bool ClipHasBindingAtPath(AnimationClip clip, string path)
         {
-            if (clip == null || path == null)
-                return false;
-
-            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
-            {
-                if (binding.path == path)
-                    return true;
-            }
-
-            foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
-            {
-                if (binding.path == path)
-                    return true;
-            }
-
-            return false;
+            return clip != null && path != null && AllBindings(clip).Any(b => b.path == path);
         }
 
         public static List<AnimationClip> GetClipsWithMissingPath(Transform root, IEnumerable<AnimationClip> scopeClips, string path)
@@ -84,20 +61,12 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (string.IsNullOrEmpty(path))
                 return 0;
 
-            var clipArray = clips?.Where(c => c != null).Distinct().ToArray() ?? System.Array.Empty<AnimationClip>();
+            var clipArray = NonNullClips(clips, true);
             if (clipArray.Length == 0)
                 return 0;
 
             Undo.RegisterCompleteObjectUndo(clipArray, "Remove Binding Path");
-            var removed = 0;
-            foreach (var clip in clipArray)
-            {
-                var count = RemoveBindingsAtPathWithoutUndo(clip, path);
-                if (count > 0)
-                    EditorUtility.SetDirty(clip);
-                removed += count;
-            }
-
+            var removed = ApplyToClips(clipArray, clip => RemoveBindingsAtPathWithoutUndo(clip, path));
             if (removed > 0)
                 SaveClipsIfDirty(clipArray);
 
@@ -109,33 +78,24 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (root == null || clips == null)
                 return 0;
 
-            var clipList = clips.Where(c => c != null).Distinct().ToList();
-            if (clipList.Count == 0)
+            var clipArray = NonNullClips(clips, true);
+            if (clipArray.Length == 0)
                 return 0;
 
-            var removed = 0;
+            int removed;
             if (paths != null)
             {
                 var pathList = paths.ToList();
-                Undo.RegisterCompleteObjectUndo(clipList.ToArray(), "Remove Missing Bindings");
-                foreach (var clip in clipList)
-                {
-                    var clipRemoved = 0;
-                    foreach (var path in pathList)
-                        clipRemoved += RemoveBindingsAtPathWithoutUndo(clip, path);
-                    if (clipRemoved > 0)
-                        EditorUtility.SetDirty(clip);
-                    removed += clipRemoved;
-                }
+                Undo.RegisterCompleteObjectUndo(clipArray, "Remove Missing Bindings");
+                removed = ApplyToClips(clipArray, clip => pathList.Sum(path => RemoveBindingsAtPathWithoutUndo(clip, path)));
             }
             else
             {
-                foreach (var clip in clipList)
-                    removed += RemoveMissingBindings(root, clip);
+                removed = clipArray.Sum(clip => RemoveMissingBindings(root, clip));
             }
 
             if (removed > 0)
-                SaveClipsIfDirty(clipList);
+                SaveClipsIfDirty(clipArray);
 
             return removed;
         }
@@ -146,11 +106,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return 0;
 
             Undo.RecordObject(clip, "Remove Binding Path");
-            var removed = RemoveBindingsAtPathWithoutUndo(clip, path);
-            if (removed > 0)
-                EditorUtility.SetDirty(clip);
-
-            return removed;
+            return ApplyToClips(new[] { clip }, c => RemoveBindingsAtPathWithoutUndo(c, path));
         }
 
         public static int RemoveMissingBindings(Transform root, AnimationClip clip, IEnumerable<string> paths = null)
@@ -163,25 +119,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return 0;
 
             Undo.RecordObject(clip, "Remove Missing Bindings");
-            var removed = 0;
-            foreach (var path in targetPaths)
-                removed += RemoveBindingsAtPathWithoutUndo(clip, path);
-
-            if (removed > 0)
-                EditorUtility.SetDirty(clip);
-
-            return removed;
-        }
-
-        public static int ReplacePathInClip(AnimationClip clip, string from, string to)
-        {
-            if (clip == null || string.IsNullOrEmpty(from))
-                return 0;
-
-            return ReplacePathsInClip(clip, new List<AnimationClipPathReplaceRule>
-            {
-                new AnimationClipPathReplaceRule { from = from, to = to ?? "" }
-            });
+            return ApplyToClips(new[] { clip }, c => targetPaths.Sum(path => RemoveBindingsAtPathWithoutUndo(c, path)));
         }
 
         public static int ReplacePathInClips(IEnumerable<AnimationClip> clips, string from, string to)
@@ -189,20 +127,13 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (string.IsNullOrEmpty(from))
                 return 0;
 
-            var clipArray = clips?.Where(c => c != null).ToArray() ?? System.Array.Empty<AnimationClip>();
+            // 重複を除くと同じ Clip への 2 回目の置換（to が from の子孫パスの場合に効く）が変わるため Distinct しない
+            var clipArray = NonNullClips(clips, false);
             if (clipArray.Length == 0)
                 return 0;
 
             Undo.RegisterCompleteObjectUndo(clipArray, "Animation Clip Binding Path Replace");
-            var replacedCount = 0;
-            foreach (var clip in clipArray)
-            {
-                var count = ReplacePathInClipWithoutUndo(clip, from, to);
-                if (count > 0)
-                    EditorUtility.SetDirty(clip);
-                replacedCount += count;
-            }
-
+            var replacedCount = ApplyToClips(clipArray, clip => MoveBindingPathsWithoutUndo(clip, path => ApplyRule(path, from, to ?? "")));
             if (replacedCount > 0)
                 SaveClipsIfDirty(clipArray);
 
@@ -217,32 +148,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (exactPaths == null || exactPaths.Count == 0)
                 return 0;
 
-            var clipArray = clips?.Where(c => c != null).Distinct().ToArray() ?? System.Array.Empty<AnimationClip>();
-            if (clipArray.Length == 0)
-                return 0;
-
-            var replacedCount = 0;
-            foreach (var clip in clipArray)
-            {
-                var count = ReplaceExactPathsInClipWithoutUndo(clip, exactPaths);
-                if (count > 0)
-                    EditorUtility.SetDirty(clip);
-                replacedCount += count;
-            }
-
-            return replacedCount;
-        }
-
-        public static int ReplacePathsInClip(AnimationClip clip, IList<AnimationClipPathReplaceRule> rules)
-        {
-            if (clip == null || rules == null || rules.Count == 0)
-                return 0;
-
-            Undo.RecordObject(clip, "Animation Clip Binding Path Replace");
-            var count = ReplacePathsInClipWithoutUndo(clip, rules);
-            if (count > 0)
-                EditorUtility.SetDirty(clip);
-            return count;
+            return ApplyToClips(NonNullClips(clips, true), clip => MoveBindingPathsWithoutUndo(clip, path =>
+                !string.IsNullOrEmpty(path) && exactPaths.TryGetValue(path, out var newPath) ? newPath ?? "" : path));
         }
 
         public static string GetPathFromAnimatorRoot(Transform transform)
@@ -250,23 +157,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (transform == null)
                 return null;
 
-            Transform current = transform;
-            Transform animatorRoot = null;
-
-            while (current != null)
-            {
-                if (current.GetComponent<Animator>() != null)
-                {
-                    animatorRoot = current;
-                    break;
-                }
-                current = current.parent;
-            }
-
-            if (animatorRoot == null)
-                return null;
-
-            return GetTransformPath(transform, animatorRoot);
+            var animator = transform.GetComponentInParent<Animator>(true);
+            return animator != null ? GetTransformPath(transform, animator.transform) : null;
         }
 
         public static Transform TryResolveTransformFromPath(string path, Transform preferredRoot = null)
@@ -294,6 +186,47 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return null;
         }
 
+        internal static string GetGlobalObjectIdString(Object obj)
+        {
+            try
+            {
+                return GlobalObjectId.GetGlobalObjectIdSlow(obj).ToString();
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        internal static Object LoadFromGlobalObjectIdString(string globalObjectIdString)
+        {
+            if (string.IsNullOrEmpty(globalObjectIdString) || !GlobalObjectId.TryParse(globalObjectIdString, out var globalObjectId))
+                return null;
+            return GlobalObjectId.GlobalObjectIdentifierToObjectSlow(globalObjectId);
+        }
+
+        private static AnimationClip[] NonNullClips(IEnumerable<AnimationClip> clips, bool distinct)
+        {
+            if (clips == null)
+                return Array.Empty<AnimationClip>();
+            var nonNull = clips.Where(c => c != null);
+            return (distinct ? nonNull.Distinct() : nonNull).ToArray();
+        }
+
+        /// <summary>各 Clip に operation を適用し、変更があった Clip を Dirty にして合計件数を返す。</summary>
+        private static int ApplyToClips(IEnumerable<AnimationClip> clips, Func<AnimationClip, int> operation)
+        {
+            var total = 0;
+            foreach (var clip in clips)
+            {
+                var count = operation(clip);
+                if (count > 0)
+                    EditorUtility.SetDirty(clip);
+                total += count;
+            }
+            return total;
+        }
+
         private static void SaveClipsIfDirty(IEnumerable<AnimationClip> clips)
         {
             foreach (var clip in clips)
@@ -303,14 +236,9 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             }
         }
 
-        private static IEnumerable<string> CollectBindingPaths(AnimationClip clip)
+        private static IEnumerable<EditorCurveBinding> AllBindings(AnimationClip clip)
         {
-            var paths = new HashSet<string>();
-            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
-                paths.Add(binding.path);
-            foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
-                paths.Add(binding.path);
-            return paths;
+            return AnimationUtility.GetCurveBindings(clip).Concat(AnimationUtility.GetObjectReferenceCurveBindings(clip));
         }
 
         private static int RemoveBindingsAtPathWithoutUndo(AnimationClip clip, string path)
@@ -336,25 +264,6 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return removed;
         }
 
-        private static int ReplaceExactPathsInClipWithoutUndo(AnimationClip clip, IReadOnlyDictionary<string, string> exactPaths)
-        {
-            return MoveBindingPathsWithoutUndo(clip, path =>
-                !string.IsNullOrEmpty(path) && exactPaths.TryGetValue(path, out var newPath) ? newPath ?? "" : path);
-        }
-
-        private static int ReplacePathInClipWithoutUndo(AnimationClip clip, string from, string to)
-        {
-            return ReplacePathsInClipWithoutUndo(clip, new List<AnimationClipPathReplaceRule>
-            {
-                new AnimationClipPathReplaceRule { from = from, to = to ?? "" }
-            });
-        }
-
-        private static int ReplacePathsInClipWithoutUndo(AnimationClip clip, IList<AnimationClipPathReplaceRule> rules)
-        {
-            return MoveBindingPathsWithoutUndo(clip, path => ApplyRules(path, rules));
-        }
-
         private struct BindingMove
         {
             public EditorCurveBinding From;
@@ -366,7 +275,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         /// mapPath でパスが変わるバインディングを付け替える。
         /// 付け替え先に同じプロパティのカーブが残る場合は上書きせずスキップして警告する（入れ替えのような同時移動は許可）。
         /// </summary>
-        private static int MoveBindingPathsWithoutUndo(AnimationClip clip, System.Func<string, string> mapPath)
+        private static int MoveBindingPathsWithoutUndo(AnimationClip clip, Func<string, string> mapPath)
         {
             var curveBindings = AnimationUtility.GetCurveBindings(clip);
             var objectBindings = AnimationUtility.GetObjectReferenceCurveBindings(clip);
@@ -378,13 +287,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return 0;
 
             var movingKeys = new HashSet<string>(moves.Select(m => BindingKey(m.From)));
-            var staticKeys = new HashSet<string>();
-            foreach (var binding in curveBindings.Concat(objectBindings))
-            {
-                var key = BindingKey(binding);
-                if (!movingKeys.Contains(key))
-                    staticKeys.Add(key);
-            }
+            var staticKeys = new HashSet<string>(curveBindings.Concat(objectBindings).Select(BindingKey).Where(key => !movingKeys.Contains(key)));
 
             // スキップした移動元はその場に残るため、次の周回ではそこも埋まっている扱いにする
             var skipped = new bool[moves.Count];
@@ -411,15 +314,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 }
             } while (changed);
 
-            var accepted = new List<BindingMove>();
-            var skippedMoves = new List<BindingMove>();
-            for (int i = 0; i < moves.Count; i++)
-            {
-                if (skipped[i])
-                    skippedMoves.Add(moves[i]);
-                else
-                    accepted.Add(moves[i]);
-            }
+            var accepted = moves.Where((_, i) => !skipped[i]).ToList();
+            var skippedMoves = moves.Where((_, i) => skipped[i]).ToList();
 
             if (skippedMoves.Count > 0)
                 LogSkippedMoves(clip, skippedMoves);
@@ -456,7 +352,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return accepted.Count;
         }
 
-        private static void AddMoves(EditorCurveBinding[] bindings, bool isObjectReference, System.Func<string, string> mapPath, List<BindingMove> moves)
+        private static void AddMoves(EditorCurveBinding[] bindings, bool isObjectReference, Func<string, string> mapPath, List<BindingMove> moves)
         {
             foreach (var binding in bindings)
             {
@@ -489,30 +385,19 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         }
 
         /// <summary>
-        /// rule.from と完全一致するパス、または rule.from + "/" で始まる子孫パスだけを置換する。
+        /// from と完全一致するパス、または from + "/" で始まる子孫パスだけを置換する。
         /// 部分文字列一致にすると Body → Body_Shadow や Armature/Body2 まで書き換わってしまう。
         /// </summary>
-        private static string ApplyRules(string path, IList<AnimationClipPathReplaceRule> rules)
+        private static string ApplyRule(string path, string from, string to)
         {
             var result = path ?? "";
-            foreach (var rule in rules)
-            {
-                if (string.IsNullOrEmpty(rule.from))
-                    continue;
+            if (result == from)
+                return to;
+            if (!result.StartsWith(from + "/", StringComparison.Ordinal))
+                return result;
 
-                var to = rule.to ?? "";
-                if (result == rule.from)
-                {
-                    result = to;
-                }
-                else if (result.StartsWith(rule.from + "/", System.StringComparison.Ordinal))
-                {
-                    var rest = result.Substring(rule.from.Length + 1);
-                    result = string.IsNullOrEmpty(to) ? rest : to + "/" + rest;
-                }
-            }
-
-            return result;
+            var rest = result.Substring(from.Length + 1);
+            return string.IsNullOrEmpty(to) ? rest : to + "/" + rest;
         }
 
         private static Transform FindChildByPath(Transform root, string path)
@@ -549,38 +434,25 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return current;
         }
 
-        private static string GetTransformPath(Transform transform, Transform pathRoot = null)
+        /// <summary>pathRoot 基準の相対パス。pathRoot の子孫でなければ null、pathRoot が null ならシーンルートからのパス。</summary>
+        internal static string GetTransformPath(Transform transform, Transform pathRoot = null)
         {
             if (transform == null)
                 return null;
 
             var parts = new List<string>();
             var t = transform;
-            if (pathRoot != null)
+            while (t != null && t != pathRoot)
             {
-                while (t != null && t != pathRoot)
-                {
-                    parts.Add(t.name);
-                    t = t.parent;
-                }
-
-                if (t != pathRoot)
-                    return null;
-
-                parts.Reverse();
-            }
-            else
-            {
-                while (t != null)
-                {
-                    parts.Add(t.name);
-                    t = t.parent;
-                }
-
-                parts.Reverse();
+                parts.Add(t.name);
+                t = t.parent;
             }
 
-            return parts.Count > 0 ? string.Join("/", parts) : "";
+            if (pathRoot != null && t != pathRoot)
+                return null;
+
+            parts.Reverse();
+            return string.Join("/", parts);
         }
     }
 }

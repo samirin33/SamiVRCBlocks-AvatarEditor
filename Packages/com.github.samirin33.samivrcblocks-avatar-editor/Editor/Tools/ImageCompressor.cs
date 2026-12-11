@@ -160,7 +160,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             EditorGUILayout.BeginHorizontal();
             _textureToAdd = (Texture2D)EditorGUILayout.ObjectField("画像", _textureToAdd, typeof(Texture2D), false);
             GUI.enabled = _textureToAdd != null;
-            if (GUILayout.Button("追加", GUILayout.Width(56)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Add, "追加", 28f))
             {
                 TryAddTexture(_textureToAdd);
                 _textureToAdd = null;
@@ -171,7 +171,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             EditorGUILayout.BeginHorizontal();
             _folderToAdd = (DefaultAsset)EditorGUILayout.ObjectField("フォルダ", _folderToAdd, typeof(DefaultAsset), false);
             GUI.enabled = _folderToAdd != null;
-            if (GUILayout.Button("追加", GUILayout.Width(56)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Add, "追加", 28f))
             {
                 var path = AssetDatabase.GetAssetPath(_folderToAdd);
                 if (AssetDatabase.IsValidFolder(path))
@@ -184,9 +184,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("選択中のアセットを追加", GUILayout.Height(22)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Add, "選択中のアセットを追加", 28f))
                 AddFromSelection();
-            if (GUILayout.Button("リストをクリア", GUILayout.Height(22), GUILayout.Width(100)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "リストをクリア", 28f))
             {
                 _entries.Clear();
                 _hasResultSummary = false;
@@ -224,7 +224,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 ApplyBatchToNonOverrides();
 
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("一括設定を全件に適用", GUILayout.Height(22)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Apply, "一括設定を全件に適用", 28f))
                 ApplyBatchToAll(forceOverrideReset: true);
             if (GUILayout.Button("50%", GUILayout.Width(44)))
             {
@@ -255,16 +255,16 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             if (_entries.Count == 0)
             {
-                EditorGUILayout.HelpBox("画像が追加されていません。", MessageType.Warning);
+                SamirinUi.Message("画像が追加されていません。", MessageType.Warning);
                 return;
             }
 
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("すべて有効", GUILayout.Height(20)))
+            if (SamirinUi.IconButton(null, "すべて有効", 24f, "☑"))
                 foreach (var e in _entries) e.enabled = true;
-            if (GUILayout.Button("すべて無効", GUILayout.Height(20)))
+            if (SamirinUi.IconButton(null, "すべて無効", 24f, "☐"))
                 foreach (var e in _entries) e.enabled = false;
-            if (GUILayout.Button("無効を削除", GUILayout.Height(20)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "無効を削除", 28f))
                 _entries.RemoveAll(e => !e.enabled);
             EditorGUILayout.EndHorizontal();
 
@@ -278,7 +278,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         void DrawEntry(ImageEntry entry, int index)
         {
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
 
             EditorGUILayout.BeginHorizontal();
             entry.enabled = EditorGUILayout.Toggle(entry.enabled, GUILayout.Width(18));
@@ -298,7 +298,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 EditorStyles.miniLabel);
             EditorGUILayout.EndVertical();
 
-            if (GUILayout.Button("−", GUILayout.Width(22), GUILayout.Height(22)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "削除", 24f))
             {
                 _entries.RemoveAt(index);
                 EditorGUILayout.EndHorizontal();
@@ -360,7 +360,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 }
 
                 if (!string.IsNullOrEmpty(entry.lastError))
-                    EditorGUILayout.HelpBox(entry.lastError, MessageType.Error);
+                    SamirinUi.Message(entry.lastError, MessageType.Error);
 
                 EditorGUI.EndDisabledGroup();
                 EditorGUI.indentLevel--;
@@ -373,7 +373,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             var enabled = _entries.Count(e => e.enabled) > 0;
             GUI.enabled = enabled;
-            if (GUILayout.Button("圧縮・変換を実行", GUILayout.Height(30), GUILayout.ExpandWidth(true)))
+            if (SamirinUi.IconLabelButton(SamirinUi.Icons.Apply, "圧縮・変換を実行", "圧縮・変換を実行", GUILayout.Height(30), GUILayout.ExpandWidth(true)))
             {
                 if (_saveMode == SaveMode.Overwrite)
                 {
@@ -393,7 +393,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             GUI.enabled = true;
 
             if (!enabled)
-                EditorGUILayout.HelpBox("有効な画像がありません。", MessageType.Warning);
+                SamirinUi.Message("有効な画像がありません。", MessageType.Warning);
         }
 
         void DrawResultSummary()
@@ -402,7 +402,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (!_resultFoldout || !_hasResultSummary) return;
 
             EditorGUI.indentLevel++;
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
             EditorGUILayout.LabelField("成功", $"{_lastSuccessCount} 件");
             EditorGUILayout.LabelField("失敗", $"{_lastFailCount} 件");
             EditorGUILayout.LabelField("変換前合計", FormatBytes(_lastTotalBefore));

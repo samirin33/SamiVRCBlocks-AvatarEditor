@@ -1,4 +1,4 @@
-﻿/*
+/*
  * This is a part of https://github.com/anatawa12/VPMPackageAutoInstaller.
  * 
  * MIT License

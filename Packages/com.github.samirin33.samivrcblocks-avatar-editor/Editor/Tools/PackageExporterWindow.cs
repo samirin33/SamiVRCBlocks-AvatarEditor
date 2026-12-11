@@ -515,9 +515,9 @@ namespace SamiVRCBlocksAvatar.Editor
             var newVal = EditorGUILayout.IntField(value);
             if (newVal != value) value = Mathf.Max(0, newVal);
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("−"))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Remove, "1 減らす", 24f))
                 value = Mathf.Max(0, value - 1);
-            if (GUILayout.Button("+"))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Add, "1 増やす", 24f))
                 value++;
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.EndVertical();
@@ -643,7 +643,7 @@ namespace SamiVRCBlocksAvatar.Editor
         {
             EditorGUILayout.Space(8);
             DrawSectionBar(title);
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
         }
 
         void EndSection()
@@ -689,7 +689,7 @@ namespace SamiVRCBlocksAvatar.Editor
                     SelectSourceFolder(path);
             }
             if (!string.IsNullOrEmpty(_sourceFolderPath) && !AssetDatabase.IsValidFolder(_sourceFolderPath))
-                EditorGUILayout.HelpBox("有効なプロジェクト内フォルダパスを指定してください（例: Assets/MyPackage）", MessageType.Warning);
+                SamirinUi.Message("有効なプロジェクト内フォルダパスを指定してください（例: Assets/MyPackage）", MessageType.Warning);
 
             DrawSourceFolderHistory();
 
@@ -710,7 +710,7 @@ namespace SamiVRCBlocksAvatar.Editor
         void DrawBundleSection()
         {
             BeginSection("同梱");
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
             _includeInstaller = EditorGUILayout.ToggleLeft("SamiVRCBlocksAvatarInstaller を含める", _includeInstaller);
             SamirinEditorStyleHelper.DrawHelpBoxWithDefaultFont(
                 "有効にすると Assets/SamiVRCBlocksAvatarInstaller として同梱されます。導入先でも Assets に展開され、SamiVRCBlocks-Avatar 関連スクリプトを使えるようになります。",
@@ -720,7 +720,7 @@ namespace SamiVRCBlocksAvatar.Editor
             if (PackageExporter.IsUnderSamirin33Folder(_sourceFolderPath))
             {
                 EditorGUILayout.Space(4);
-                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                SamirinUi.BeginSection();
                 _includeBoothManagerInstaller = EditorGUILayout.ToggleLeft(
                     "SamirinBoothManager インストーラを含める",
                     _includeBoothManagerInstaller);
@@ -731,7 +731,7 @@ namespace SamiVRCBlocksAvatar.Editor
             }
 
             EditorGUILayout.Space(4);
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
             _resetExistingAssetsOnImport = EditorGUILayout.ToggleLeft(
                 "インポート時に既存のアセットをリセットする。",
                 _resetExistingAssetsOnImport);
@@ -757,7 +757,7 @@ namespace SamiVRCBlocksAvatar.Editor
             DrawVersionIntField("Major", ref _versionMajor);
             DrawVersionIntField("Minor", ref _versionMinor);
             DrawVersionIntField("Patch", ref _versionPatch);
-            if (GUILayout.Button("現在のバージョン", GUILayout.ExpandWidth(false)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Import, "現在のバージョン", 28f))
             {
                 var fromFile = PackageExporter.LoadAssetInfo(_sourceFolderPath);
                 var ver = fromFile?.version;
@@ -768,7 +768,7 @@ namespace SamiVRCBlocksAvatar.Editor
             EditorGUILayout.EndHorizontal();
 
             var latest = GetLatestReleaseFromJsonFile();
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
             EditorGUILayout.LabelField("保存済みの最終バージョン", EditorStyles.boldLabel);
             if (latest != null)
             {
@@ -803,7 +803,7 @@ namespace SamiVRCBlocksAvatar.Editor
                 if (GUILayout.Button("Booth 情報を反映", GUILayout.Height(22)))
                     ApplyFromBoothAssetInfo();
                 GUI.enabled = true;
-                if (GUILayout.Button("再検索", GUILayout.Width(64), GUILayout.Height(22)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Refresh, "再検索", 28f))
                     ResolveBoothAssetInfo();
                 EditorGUILayout.EndHorizontal();
                 SamirinEditorStyleHelper.DrawHelpBoxWithDefaultFont(
@@ -855,7 +855,7 @@ namespace SamiVRCBlocksAvatar.Editor
             BeginSection("出力先");
             EditorGUILayout.BeginHorizontal();
             _outputDirectory = EditorGUILayout.TextField("出力ディレクトリ", _outputDirectory ?? "", GUILayout.ExpandWidth(true));
-            if (GUILayout.Button("参照", GUILayout.MinWidth(36)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Folder, "参照", 28f))
             {
                 var selected = EditorUtility.OpenFolderPanel("出力先を選択", _outputDirectory, "");
                 if (!string.IsNullOrEmpty(selected))
@@ -892,7 +892,7 @@ namespace SamiVRCBlocksAvatar.Editor
             EditorGUILayout.Space(4);
             DrawSectionBar("書き出し");
 
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
             var outDir = GetExportDirectory(_outputDirectory, _packageName, versionStr);
             var fileName = !string.IsNullOrEmpty(_packageName) && !string.IsNullOrEmpty(versionStr)
                 ? $"{_packageName}_ver{versionStr}.unitypackage"
@@ -911,7 +911,7 @@ namespace SamiVRCBlocksAvatar.Editor
             EditorGUILayout.Space(2);
             DrawExportPresetHistory();
             GUI.enabled = !string.IsNullOrEmpty(_sourceFolderPath) && !string.IsNullOrEmpty(_packageName) && !string.IsNullOrEmpty(_outputDirectory);
-            if (GUILayout.Button("エクスポート !", GUILayout.Height(30), GUILayout.ExpandWidth(true)))
+            if (SamirinUi.IconLabelButton(SamirinUi.Icons.Apply, "エクスポート !", "エクスポート !", GUILayout.Height(30), GUILayout.ExpandWidth(true)))
                 RunExport(versionStr);
             GUI.enabled = true;
             EditorGUILayout.EndVertical();
@@ -992,18 +992,18 @@ namespace SamiVRCBlocksAvatar.Editor
                     }
                 }
 
-                if (GUILayout.Button("−", GUILayout.Width(22f)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "削除", 24f))
                     removeIndex = i;
                 EditorGUILayout.EndHorizontal();
 
                 if (!string.IsNullOrEmpty(list[i]) && !AssetDatabase.IsValidFolder(list[i]))
-                    EditorGUILayout.HelpBox("無効なフォルダパスです: " + list[i], MessageType.Warning);
+                    SamirinUi.Message("無効なフォルダパスです: " + list[i], MessageType.Warning);
             }
 
             if (removeIndex >= 0 && removeIndex < list.Count)
                 list.RemoveAt(removeIndex);
 
-            if (GUILayout.Button("+ 関連フォルダを追加"))
+            if (SamirinUi.AddRow("関連フォルダを追加"))
                 list.Add("");
 
             _assetInfo.relatedFolders = list.ToArray();
@@ -1045,20 +1045,20 @@ namespace SamiVRCBlocksAvatar.Editor
                     }
                 }
 
-                if (GUILayout.Button("−", GUILayout.Width(22f)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "削除", 24f))
                     removeIndex = i;
                 EditorGUILayout.EndHorizontal();
 
                 if (!string.IsNullOrEmpty(list[i]) && PackageExporter.IsSuperReimportExcludedFolder(list[i]))
-                    EditorGUILayout.HelpBox("このフォルダは削除しません: " + list[i], MessageType.Warning);
+                    SamirinUi.Message("このフォルダは削除しません: " + list[i], MessageType.Warning);
                 else if (!string.IsNullOrEmpty(list[i]) && !AssetDatabase.IsValidFolder(list[i]))
-                    EditorGUILayout.HelpBox("無効なフォルダパスです: " + list[i], MessageType.Warning);
+                    SamirinUi.Message("無効なフォルダパスです: " + list[i], MessageType.Warning);
             }
 
             if (removeIndex >= 0 && removeIndex < list.Count)
                 list.RemoveAt(removeIndex);
 
-            if (GUILayout.Button("+ SuperReImport 対象フォルダを追加"))
+            if (SamirinUi.AddRow("SuperReImport 対象フォルダを追加"))
                 list.Add("");
 
             _assetInfo.superReimportFolders = list.ToArray();
@@ -1076,14 +1076,14 @@ namespace SamiVRCBlocksAvatar.Editor
                 EditorGUILayout.LabelField("URL", EditorStyles.miniLabel);
                 list[i].url = EditorGUILayout.TextField(list[i].url ?? "");
                 EditorGUILayout.EndVertical();
-                if (GUILayout.Button("−", GUILayout.MaxWidth(22)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "削除", 24f))
                 {
                     list.RemoveAt(i);
                     i--;
                 }
                 EditorGUILayout.EndHorizontal();
             }
-            if (GUILayout.Button("+ URL を追加"))
+            if (SamirinUi.AddRow("URL を追加"))
                 list.Add(new PackageAssetInfo.UrlInfo());
             _assetInfo.urls = list.ToArray();
         }
@@ -1093,14 +1093,14 @@ namespace SamiVRCBlocksAvatar.Editor
         void DrawReleaseList()
         {
             var list = _assetInfo.releases != null ? new List<PackageAssetInfo.ReleaseInfo>(_assetInfo.releases) : new List<PackageAssetInfo.ReleaseInfo>();
-            if (GUILayout.Button("Release情報を追加"))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Add, "Release情報を追加", 28f))
                 list.Insert(0, new PackageAssetInfo.ReleaseInfo());
             for (int i = 0; i < list.Count; i++)
             {
-                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                SamirinUi.BeginSection();
                 EditorGUILayout.BeginHorizontal();
                 list[i].version = EditorGUILayout.TextField("Version", list[i].version ?? "");
-                if (GUILayout.Button("現在のバージョン", GUILayout.ExpandWidth(false)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Import, "現在のバージョン", 28f))
                     list[i].version = GetVersionString();
                 EditorGUILayout.EndHorizontal();
                 EditorGUILayout.BeginHorizontal();
@@ -1109,7 +1109,7 @@ namespace SamiVRCBlocksAvatar.Editor
                     list[i].releaseDate = GetTodayDateString();
                 EditorGUILayout.EndHorizontal();
                 DrawStringArray("Release Notes", list[i].releaseNotes, out list[i].releaseNotes);
-                if (GUILayout.Button("このリリース情報を削除"))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "このリリース情報を削除", 28f))
                 {
                     list.RemoveAt(i);
                     i--;
@@ -1123,14 +1123,14 @@ namespace SamiVRCBlocksAvatar.Editor
         {
             var list = array != null ? new List<string>(array) : new List<string>();
             EditorGUILayout.LabelField(label);
-            if (GUILayout.Button("ノートを追加", GUILayout.ExpandWidth(false)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Add, "ノートを追加", 28f))
                 list.Add("");
             EditorGUI.indentLevel++;
             for (int i = 0; i < list.Count; i++)
             {
                 EditorGUILayout.BeginHorizontal();
                 list[i] = EditorGUILayout.TextField(list[i] ?? "", GUILayout.ExpandWidth(true));
-                if (GUILayout.Button("−", GUILayout.MaxWidth(22)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Delete, "削除", 24f))
                 {
                     list.RemoveAt(i);
                     i--;

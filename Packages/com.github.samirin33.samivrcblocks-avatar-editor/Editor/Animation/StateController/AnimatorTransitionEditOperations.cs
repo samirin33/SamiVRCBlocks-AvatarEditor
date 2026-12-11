@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -9,7 +8,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 {
     /// <summary>
     /// Animator のトランジションに対するキャプチャ・再作成・設定適用。
-    /// <see cref="AnimatorTransitionMultiCopy"/> や <see cref="AnimatorTransitionManager"/>、
+    /// <see cref="AnimatorTransitionMultiCopy"/> や <see cref="AnimatorStateControllerView"/>、
     /// Animator Binding（ショートカット）経由のコピー／ペーストと処理を共通化する。
     /// </summary>
     public static class AnimatorTransitionEditOperations
@@ -39,7 +38,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             public float threshold;
         }
 
-        /// <summary>遷移元・遷移先・種別（MultiCopy の TransitionLocation と同等）。</summary>
+        /// <summary>遷移の所在（保持しているステートマシンと遷移元の種別）。</summary>
         public sealed class TransitionLocation
         {
             public AnimatorController Controller;
@@ -50,20 +49,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             public bool IsAnyState;
             public bool IsEntry;
             public AnimatorTransitionBase Template;
-        }
-
-        /// <summary>トランジション削除後に再作成するための遷移先情報。</summary>
-        public sealed class TransitionTopology
-        {
-            public bool IsEntry;
-            public bool IsAnyState;
-            public bool IsStateMachineNode;
-            public AnimatorState SourceState;
-            public AnimatorStateMachine SourceStateMachine;
-            public AnimatorStateMachine StateMachine;
-            public AnimatorState DestState;
-            public AnimatorStateMachine DestStateMachine;
-            public bool IsExit;
         }
 
         public static TransitionSettings Capture(AnimatorTransitionBase t)
@@ -80,35 +65,21 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 };
             }
 
-            if (t is AnimatorStateTransition st)
-            {
-                var fromAny = false;
-                var controller = GetController(t);
-                if (controller != null)
-                {
-                    var loc = FindTransitionLocation(t, controller);
-                    fromAny = loc != null && loc.IsAnyState;
-                }
-
-                return new TransitionSettings
-                {
-                    hasBlendSettings = true,
-                    duration = st.duration,
-                    offset = st.offset,
-                    hasExitTime = st.hasExitTime,
-                    exitTime = st.exitTime,
-                    hasFixedDuration = st.hasFixedDuration,
-                    interruptionSource = st.interruptionSource,
-                    orderedInterruption = st.orderedInterruption,
-                    canTransitionToSelf = st.canTransitionToSelf,
-                    isFromAnyState = fromAny,
-                    conditions = cd
-                };
-            }
+            if (!(t is AnimatorStateTransition st))
+                return new TransitionSettings { hasBlendSettings = false, conditions = cd };
 
             return new TransitionSettings
             {
-                hasBlendSettings = false,
+                hasBlendSettings = true,
+                duration = st.duration,
+                offset = st.offset,
+                hasExitTime = st.hasExitTime,
+                exitTime = st.exitTime,
+                hasFixedDuration = st.hasFixedDuration,
+                interruptionSource = st.interruptionSource,
+                orderedInterruption = st.orderedInterruption,
+                canTransitionToSelf = st.canTransitionToSelf,
+                isFromAnyState = IsAnyStateTransition(st),
                 conditions = cd
             };
         }
@@ -118,56 +89,38 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             while (t.conditions.Length > 0)
                 t.RemoveCondition(t.conditions[0]);
 
-            for (var i = 0; i < s.conditions.Length; i++)
-            {
-                var c = s.conditions[i];
-                t.AddCondition(c.mode, c.threshold, c.parameter);
-            }
+            ApplyAdditiveConditionsOnly(t, s);
 
-            if (!s.hasBlendSettings)
+            if (!s.hasBlendSettings || !(t is AnimatorStateTransition st))
                 return;
 
-            if (t is AnimatorStateTransition st)
-            {
-                st.duration = s.duration;
-                st.offset = s.offset;
-                st.hasExitTime = s.hasExitTime;
-                st.exitTime = s.exitTime;
-                st.hasFixedDuration = s.hasFixedDuration;
-                st.interruptionSource = s.interruptionSource;
-                st.orderedInterruption = s.orderedInterruption;
-                var c = GetController(t);
-                var loc = c != null ? FindTransitionLocation(t, c) : null;
-                if (loc != null && loc.IsAnyState)
-                    st.canTransitionToSelf = s.canTransitionToSelf;
-            }
+            st.duration = s.duration;
+            st.offset = s.offset;
+            st.hasExitTime = s.hasExitTime;
+            st.exitTime = s.exitTime;
+            st.hasFixedDuration = s.hasFixedDuration;
+            st.interruptionSource = s.interruptionSource;
+            st.orderedInterruption = s.orderedInterruption;
+            if (IsAnyStateTransition(st))
+                st.canTransitionToSelf = s.canTransitionToSelf;
         }
 
         /// <summary>この <see cref="AnimatorStateTransition"/> が Any State からの遷移かどうか。</summary>
         public static bool IsAnyStateTransition(AnimatorStateTransition transition)
         {
             if (transition == null) return false;
-            var controller = GetController(transition);
-            if (controller == null) return false;
-            var loc = FindTransitionLocation(transition, controller);
+            var loc = FindTransitionLocation(transition, GetController(transition));
             return loc != null && loc.IsAnyState;
         }
 
         public static void ApplyAdditiveConditionsOnly(AnimatorTransitionBase t, TransitionSettings s)
         {
-            for (var i = 0; i < s.conditions.Length; i++)
-            {
-                var c = s.conditions[i];
+            foreach (var c in s.conditions)
                 t.AddCondition(c.mode, c.threshold, c.parameter);
-            }
         }
 
-        public static AnimatorController GetController(AnimatorTransitionBase t)
-        {
-            var path = AssetDatabase.GetAssetPath(t);
-            if (string.IsNullOrEmpty(path)) return null;
-            return AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
-        }
+        public static AnimatorController GetController(AnimatorTransitionBase t) =>
+            AnimatorStateControllerView.ResolveOwningController(t);
 
         public static void MarkControllerDirty(AnimatorTransitionBase t)
         {
@@ -185,9 +138,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return false;
 
             var controller = GetController(t);
-            if (controller == null)
-                return false;
-
             var loc = FindTransitionLocation(t, controller);
             if (loc == null)
                 return false;
@@ -196,51 +146,36 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             if (loc.IsEntry)
             {
-                if (t is AnimatorTransition et)
-                {
-                    loc.StateMachine.RemoveEntryTransition(et);
-                    EditorUtility.SetDirty(controller);
-                    return true;
-                }
-
-                return false;
-            }
-
-            if (loc.IsAnyState)
-            {
-                if (t is AnimatorStateTransition ast)
-                {
-                    loc.StateMachine.RemoveAnyStateTransition(ast);
-                    EditorUtility.SetDirty(controller);
-                    return true;
-                }
-
-                return false;
-            }
-
-            if (loc.IsStateMachineNode)
-            {
-                if (loc.StateMachine == null || loc.SourceStateMachine == null)
+                if (!(t is AnimatorTransition et))
                     return false;
-                if (t is not AnimatorTransition at)
+                loc.StateMachine.RemoveEntryTransition(et);
+            }
+            else if (loc.IsAnyState)
+            {
+                if (!(t is AnimatorStateTransition ast))
                     return false;
-                var list = new System.Collections.Generic.List<AnimatorTransition>(
-                    loc.StateMachine.GetStateMachineTransitions(loc.SourceStateMachine));
+                loc.StateMachine.RemoveAnyStateTransition(ast);
+            }
+            else if (loc.IsStateMachineNode)
+            {
+                if (loc.StateMachine == null || loc.SourceStateMachine == null || !(t is AnimatorTransition at))
+                    return false;
+                var list = new List<AnimatorTransition>(loc.StateMachine.GetStateMachineTransitions(loc.SourceStateMachine));
                 if (!list.Remove(at))
                     return false;
                 loc.StateMachine.SetStateMachineTransitions(loc.SourceStateMachine, list.ToArray());
-                EditorUtility.SetDirty(controller);
-                return true;
             }
-
-            if (loc.SourceState != null && t is AnimatorStateTransition st)
+            else if (loc.SourceState != null && t is AnimatorStateTransition st)
             {
                 loc.SourceState.RemoveTransition(st);
-                EditorUtility.SetDirty(controller);
-                return true;
+            }
+            else
+            {
+                return false;
             }
 
-            return false;
+            EditorUtility.SetDirty(controller);
+            return true;
         }
 
         public static TransitionLocation FindTransitionLocation(AnimatorTransitionBase target, AnimatorController controller)
@@ -248,63 +183,38 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (controller == null || target == null) return null;
             foreach (var layer in controller.layers)
             {
-                if (TryFindInStateMachine(layer.stateMachine, target, controller, out var loc))
+                var loc = FindInStateMachine(layer.stateMachine, target, controller);
+                if (loc != null)
                     return loc;
             }
 
             return null;
         }
 
-        private static bool TryFindInStateMachine(AnimatorStateMachine sm, AnimatorTransitionBase target,
-            AnimatorController controller, out TransitionLocation loc)
+        private static TransitionLocation FindInStateMachine(AnimatorStateMachine sm, AnimatorTransitionBase target, AnimatorController controller)
         {
-            loc = null;
-            foreach (var et in sm.entryTransitions)
+            TransitionLocation Found() => new TransitionLocation { Controller = controller, StateMachine = sm, Template = target };
+
+            if (Array.IndexOf(sm.entryTransitions, target) >= 0)
             {
-                if (et != target) continue;
-                loc = new TransitionLocation
-                {
-                    Controller = controller,
-                    StateMachine = sm,
-                    IsEntry = true,
-                    IsAnyState = false,
-                    SourceState = null,
-                    Template = et
-                };
-                return true;
+                var loc = Found();
+                loc.IsEntry = true;
+                return loc;
             }
 
-            foreach (var t in sm.anyStateTransitions)
+            if (Array.IndexOf(sm.anyStateTransitions, target) >= 0)
             {
-                if (t != target) continue;
-                loc = new TransitionLocation
-                {
-                    Controller = controller,
-                    StateMachine = sm,
-                    IsAnyState = true,
-                    IsEntry = false,
-                    SourceState = null,
-                    Template = t
-                };
-                return true;
+                var loc = Found();
+                loc.IsAnyState = true;
+                return loc;
             }
 
             foreach (var child in sm.states)
             {
-                foreach (var tr in child.state.transitions)
-                {
-                    if (tr != target) continue;
-                    loc = new TransitionLocation
-                    {
-                        Controller = controller,
-                        StateMachine = sm,
-                        IsAnyState = false,
-                        IsEntry = false,
-                        SourceState = child.state,
-                        Template = tr
-                    };
-                    return true;
-                }
+                if (Array.IndexOf(child.state.transitions, target) < 0) continue;
+                var loc = Found();
+                loc.SourceState = child.state;
+                return loc;
             }
 
             // 親が保持する子サブステート（StateMachine ブロック）を起点にした遷移
@@ -312,91 +222,24 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             {
                 if (sub.stateMachine == null)
                     continue;
-                foreach (var smt in sm.GetStateMachineTransitions(sub.stateMachine))
-                {
-                    if (smt != target) continue;
-                    loc = new TransitionLocation
-                    {
-                        Controller = controller,
-                        StateMachine = sm,
-                        IsStateMachineNode = true,
-                        IsAnyState = false,
-                        IsEntry = false,
-                        SourceState = null,
-                        SourceStateMachine = sub.stateMachine,
-                        Template = smt
-                    };
-                    return true;
-                }
+                if (Array.IndexOf(sm.GetStateMachineTransitions(sub.stateMachine), target) < 0) continue;
+                var loc = Found();
+                loc.IsStateMachineNode = true;
+                loc.SourceStateMachine = sub.stateMachine;
+                return loc;
             }
 
             foreach (var sub in sm.stateMachines)
             {
-                if (TryFindInStateMachine(sub.stateMachine, target, controller, out loc))
-                    return true;
+                var loc = FindInStateMachine(sub.stateMachine, target, controller);
+                if (loc != null)
+                    return loc;
             }
 
-            return false;
+            return null;
         }
 
-        public static TransitionTopology BuildTopology(AnimatorTransitionBase t, TransitionLocation loc)
-        {
-            if (loc == null || t == null) return null;
-            if (loc.IsStateMachineNode)
-            {
-                var n = new TransitionTopology
-                {
-                    IsEntry = false,
-                    IsAnyState = false,
-                    IsStateMachineNode = true,
-                    SourceState = null,
-                    SourceStateMachine = loc.SourceStateMachine,
-                    StateMachine = loc.StateMachine
-                };
-
-                if (t is AnimatorStateTransition smAst)
-                {
-                    n.IsExit = smAst.isExit;
-                    if (!smAst.isExit)
-                    {
-                        n.DestState = smAst.destinationState;
-                        n.DestStateMachine = smAst.destinationStateMachine;
-                    }
-                }
-                else if (t is AnimatorTransition at)
-                {
-                    n.DestState = at.destinationState;
-                    n.DestStateMachine = at.destinationStateMachine;
-                }
-
-                return n;
-            }
-
-            var topo = new TransitionTopology
-            {
-                IsEntry = loc.IsEntry,
-                IsAnyState = loc.IsAnyState,
-                IsStateMachineNode = false,
-                SourceState = loc.SourceState,
-                StateMachine = loc.StateMachine
-            };
-
-            if (t is AnimatorStateTransition ast)
-            {
-                topo.IsExit = ast.isExit;
-                topo.DestState = ast.destinationState;
-                topo.DestStateMachine = ast.destinationStateMachine;
-            }
-            else if (t is AnimatorTransition at)
-            {
-                topo.DestState = at.destinationState;
-                topo.DestStateMachine = at.destinationStateMachine;
-            }
-
-            return topo;
-        }
-
-        /// <summary>既存の <see cref="TransitionLocation.Template"/> と同一トポロジでトランジションを追加する（MultiCopy と同じ）。</summary>
+        /// <summary>既存の <see cref="TransitionLocation.Template"/> と同一トポロジでトランジションを追加する。</summary>
         public static AnimatorTransitionBase TryCreateParallelTransition(TransitionLocation loc)
         {
             if (loc == null) return null;
@@ -414,7 +257,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             if (loc.IsAnyState)
             {
-                if (template is not AnimatorStateTransition ast) return null;
+                if (!(template is AnimatorStateTransition ast)) return null;
                 if (ast.destinationState != null)
                     return loc.StateMachine.AddAnyStateTransition(ast.destinationState);
                 if (ast.destinationStateMachine != null)
@@ -426,315 +269,121 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             {
                 if (loc.StateMachine == null || loc.SourceStateMachine == null)
                     return null;
-                if (template is AnimatorStateTransition smAst)
-                {
-                    if (smAst.isExit)
-                        return loc.StateMachine.AddStateMachineExitTransition(loc.SourceStateMachine);
-                    if (smAst.destinationState != null)
-                        return loc.StateMachine.AddStateMachineTransition(loc.SourceStateMachine, smAst.destinationState);
-                    if (smAst.destinationStateMachine != null)
-                        return loc.StateMachine.AddStateMachineTransition(
-                            loc.SourceStateMachine, smAst.destinationStateMachine);
-                }
-                else if (template is AnimatorTransition at2)
-                {
-                    if (at2.destinationState != null)
-                        return loc.StateMachine.AddStateMachineTransition(loc.SourceStateMachine, at2.destinationState);
-                    if (at2.destinationStateMachine != null)
-                        return loc.StateMachine.AddStateMachineTransition(
-                            loc.SourceStateMachine, at2.destinationStateMachine);
-                }
-
+                if (template is AnimatorStateTransition { isExit: true })
+                    return loc.StateMachine.AddStateMachineExitTransition(loc.SourceStateMachine);
+                if (template.destinationState != null)
+                    return loc.StateMachine.AddStateMachineTransition(loc.SourceStateMachine, template.destinationState);
+                if (template.destinationStateMachine != null)
+                    return loc.StateMachine.AddStateMachineTransition(loc.SourceStateMachine, template.destinationStateMachine);
                 return null;
             }
 
-            if (loc.SourceState == null || template is not AnimatorStateTransition st) return null;
+            if (loc.SourceState == null || !(template is AnimatorStateTransition st)) return null;
 
             if (st.isExit)
                 return loc.SourceState.AddExitTransition();
-
             if (st.destinationStateMachine != null)
                 return loc.SourceState.AddTransition(st.destinationStateMachine);
-
             if (st.destinationState != null)
                 return loc.SourceState.AddTransition(st.destinationState);
-
-            return null;
-        }
-
-        /// <summary>キャプチャしたトポロジでトランジションを追加する（削除後の再作成用）。</summary>
-        public static AnimatorTransitionBase CreateTransitionFromTopology(TransitionTopology topo)
-        {
-            if (topo == null || topo.StateMachine == null) return null;
-
-            if (topo.IsEntry)
-            {
-                if (topo.DestState != null)
-                    return topo.StateMachine.AddEntryTransition(topo.DestState);
-                if (topo.DestStateMachine != null)
-                    return topo.StateMachine.AddEntryTransition(topo.DestStateMachine);
-                return null;
-            }
-
-            if (topo.IsAnyState)
-            {
-                if (topo.DestState != null)
-                    return topo.StateMachine.AddAnyStateTransition(topo.DestState);
-                if (topo.DestStateMachine != null)
-                    return topo.StateMachine.AddAnyStateTransition(topo.DestStateMachine);
-                return null;
-            }
-
-            if (topo.IsStateMachineNode && topo.SourceStateMachine != null)
-            {
-                if (topo.IsExit)
-                    return topo.StateMachine.AddStateMachineExitTransition(topo.SourceStateMachine);
-                if (topo.DestState != null)
-                    return topo.StateMachine.AddStateMachineTransition(topo.SourceStateMachine, topo.DestState);
-                if (topo.DestStateMachine != null)
-                    return topo.StateMachine.AddStateMachineTransition(
-                        topo.SourceStateMachine, topo.DestStateMachine);
-                return null;
-            }
-
-            if (topo.SourceState == null) return null;
-
-            if (topo.IsExit)
-                return topo.SourceState.AddExitTransition();
-
-            if (topo.DestStateMachine != null)
-                return topo.SourceState.AddTransition(topo.DestStateMachine);
-
-            if (topo.DestState != null)
-                return topo.SourceState.AddTransition(topo.DestState);
-
             return null;
         }
 
         /// <summary>
-        /// 同一ステート上の選択トランジションを、指定順で削除・再作成し設定を復元する（配列順を確実に反映する）。
+        /// 同一ステート上の遷移配列を、<paramref name="userOrderedSelection"/> の順に並べ替える（他の遷移の位置は維持）。
+        /// 遷移オブジェクトを作り直さないため、選択・Mute/Solo・参照はそのまま残る。
         /// </summary>
-        public static bool TryRebuildStateTransitionOrder(
+        public static bool TryReorderStateTransitions(
             AnimatorState state,
-            AnimatorController controller,
             IReadOnlyList<AnimatorStateTransition> userOrderedSelection,
-            string undoLabel,
-            out AnimatorTransitionBase[] recreatedInUserOrder)
-        {
-            recreatedInUserOrder = null;
-            if (state == null || controller == null || userOrderedSelection == null || userOrderedSelection.Count < 2)
-                return false;
+            string undoLabel) =>
+            state != null &&
+            TryApplyReordered(state, state.transitions, userOrderedSelection, undoLabel, built => state.transitions = built);
 
-            var original = state.transitions.ToArray().ToList();
-            var selectedIds = new HashSet<int>(userOrderedSelection.Select(t => t.GetInstanceID()));
-            var k = userOrderedSelection.Count;
-
-            var snapshots = new (TransitionSettings settings, TransitionTopology topo)[k];
-            for (var i = 0; i < k; i++)
-            {
-                var t = userOrderedSelection[i];
-                var loc = FindTransitionLocation(t, controller);
-                if (loc == null || loc.SourceState != state || loc.IsEntry || loc.IsAnyState)
-                    return false;
-                snapshots[i] = (Capture(t), BuildTopology(t, loc));
-            }
-
-            // Add* の呼び出し順を末尾→先頭にし、一時的に末尾へ積まれる順序を制御する（created[i] は UI 順のまま）
-            var created = new AnimatorStateTransition[k];
-            for (var i = k - 1; i >= 0; i--)
-            {
-                var neu = CreateTransitionFromTopology(snapshots[i].topo) as AnimatorStateTransition;
-                if (neu == null) return false;
-                ApplyOverwrite(neu, snapshots[i].settings);
-                created[i] = neu;
-            }
-
-            var built = new List<AnimatorStateTransition>(original.Count);
-            var ci = 0;
-            foreach (var tr in original)
-            {
-                if (tr != null && selectedIds.Contains(tr.GetInstanceID()))
-                    built.Add(created[ci++]);
-                else
-                    built.Add(tr);
-            }
-
-            if (ci != k) return false;
-
-            Undo.RegisterCompleteObjectUndo(controller, undoLabel);
-            state.transitions = built.ToArray();
-            recreatedInUserOrder = Array.ConvertAll(created, x => (AnimatorTransitionBase)x);
-            return true;
-        }
-
-        /// <summary>
-        /// 同一ステートマシンの Any State 上の選択トランジションを再構築する。
-        /// </summary>
-        public static bool TryRebuildAnyStateTransitionOrder(
+        public static bool TryReorderAnyStateTransitions(
             AnimatorStateMachine stateMachine,
-            AnimatorController controller,
             IReadOnlyList<AnimatorStateTransition> userOrderedSelection,
-            string undoLabel,
-            out AnimatorTransitionBase[] recreatedInUserOrder)
-        {
-            recreatedInUserOrder = null;
-            if (stateMachine == null || controller == null || userOrderedSelection == null || userOrderedSelection.Count < 2)
-                return false;
+            string undoLabel) =>
+            stateMachine != null &&
+            TryApplyReordered(stateMachine, stateMachine.anyStateTransitions, userOrderedSelection, undoLabel,
+                built => stateMachine.anyStateTransitions = built);
 
-            var original = stateMachine.anyStateTransitions.ToArray().ToList();
-            var selectedIds = new HashSet<int>(userOrderedSelection.Select(t => t.GetInstanceID()));
-            var k = userOrderedSelection.Count;
-
-            var snapshots = new (TransitionSettings settings, TransitionTopology topo)[k];
-            for (var i = 0; i < k; i++)
-            {
-                var t = userOrderedSelection[i];
-                var loc = FindTransitionLocation(t, controller);
-                if (loc == null || loc.StateMachine != stateMachine || !loc.IsAnyState)
-                    return false;
-                snapshots[i] = (Capture(t), BuildTopology(t, loc));
-            }
-
-            var created = new AnimatorStateTransition[k];
-            for (var i = k - 1; i >= 0; i--)
-            {
-                var neu = CreateTransitionFromTopology(snapshots[i].topo) as AnimatorStateTransition;
-                if (neu == null) return false;
-                ApplyOverwrite(neu, snapshots[i].settings);
-                created[i] = neu;
-            }
-
-            var built = new List<AnimatorStateTransition>(original.Count);
-            var ci = 0;
-            foreach (var tr in original)
-            {
-                if (tr != null && selectedIds.Contains(tr.GetInstanceID()))
-                    built.Add(created[ci++]);
-                else
-                    built.Add(tr);
-            }
-
-            if (ci != k) return false;
-
-            Undo.RegisterCompleteObjectUndo(controller, undoLabel);
-            stateMachine.anyStateTransitions = built.ToArray();
-            recreatedInUserOrder = Array.ConvertAll(created, x => (AnimatorTransitionBase)x);
-            return true;
-        }
-
-        /// <summary>
-        /// 同一ステートマシンの Entry 上の選択トランジションを再構築する。
-        /// </summary>
-        public static bool TryRebuildEntryTransitionOrder(
+        public static bool TryReorderEntryTransitions(
             AnimatorStateMachine stateMachine,
-            AnimatorController controller,
             IReadOnlyList<AnimatorTransition> userOrderedSelection,
-            string undoLabel,
-            out AnimatorTransitionBase[] recreatedInUserOrder)
-        {
-            recreatedInUserOrder = null;
-            if (stateMachine == null || controller == null || userOrderedSelection == null || userOrderedSelection.Count < 2)
-                return false;
+            string undoLabel) =>
+            stateMachine != null &&
+            TryApplyReordered(stateMachine, stateMachine.entryTransitions, userOrderedSelection, undoLabel,
+                built => stateMachine.entryTransitions = built);
 
-            var original = stateMachine.entryTransitions.ToArray().ToList();
-            var selectedIds = new HashSet<int>(userOrderedSelection.Select(t => t.GetInstanceID()));
-            var k = userOrderedSelection.Count;
-
-            var snapshots = new (TransitionSettings settings, TransitionTopology topo)[k];
-            for (var i = 0; i < k; i++)
-            {
-                var t = userOrderedSelection[i];
-                var loc = FindTransitionLocation(t, controller);
-                if (loc == null || loc.StateMachine != stateMachine || !loc.IsEntry)
-                    return false;
-                snapshots[i] = (Capture(t), BuildTopology(t, loc));
-            }
-
-            var created = new AnimatorTransition[k];
-            for (var i = k - 1; i >= 0; i--)
-            {
-                var neu = CreateTransitionFromTopology(snapshots[i].topo);
-                if (neu is not AnimatorTransition at)
-                    return false;
-                ApplyOverwrite(at, snapshots[i].settings);
-                created[i] = at;
-            }
-
-            var built = new List<AnimatorTransition>(original.Count);
-            var ci = 0;
-            foreach (var tr in original)
-            {
-                if (tr != null && selectedIds.Contains(tr.GetInstanceID()))
-                    built.Add(created[ci++]);
-                else
-                    built.Add(tr);
-            }
-
-            if (ci != k) return false;
-
-            Undo.RegisterCompleteObjectUndo(controller, undoLabel);
-            stateMachine.entryTransitions = built.ToArray();
-            recreatedInUserOrder = Array.ConvertAll(created, x => (AnimatorTransitionBase)x);
-            return true;
-        }
-
-        /// <summary>
-        /// 同一の子サブステート（StateMachine ブロック）を起点にした遷移配列を再構築する。
-        /// </summary>
-        public static bool TryRebuildStateMachineNodeTransitionOrder(
+        public static bool TryReorderStateMachineNodeTransitions(
             AnimatorStateMachine parentStateMachine,
             AnimatorStateMachine sourceStateMachineNode,
-            AnimatorController controller,
             IReadOnlyList<AnimatorTransition> userOrderedSelection,
+            string undoLabel) =>
+            parentStateMachine != null && sourceStateMachineNode != null &&
+            TryApplyReordered(parentStateMachine, parentStateMachine.GetStateMachineTransitions(sourceStateMachineNode),
+                userOrderedSelection, undoLabel,
+                built => parentStateMachine.SetStateMachineTransitions(sourceStateMachineNode, built));
+
+        private static bool TryApplyReordered<T>(
+            UnityEngine.Object owner,
+            T[] original,
+            IReadOnlyList<T> ordered,
             string undoLabel,
-            out AnimatorTransitionBase[] recreatedInUserOrder)
+            Action<T[]> assign) where T : UnityEngine.Object
         {
-            recreatedInUserOrder = null;
-            if (parentStateMachine == null || sourceStateMachineNode == null || controller == null ||
-                userOrderedSelection == null || userOrderedSelection.Count < 2)
+            if (!TryBuildReordered(original, ordered, out var built))
                 return false;
 
-            var original = new List<AnimatorTransition>(
-                parentStateMachine.GetStateMachineTransitions(sourceStateMachineNode));
-            var selectedIds = new HashSet<int>(userOrderedSelection.Select(t => t.GetInstanceID()));
-            var k = userOrderedSelection.Count;
+            Undo.RegisterCompleteObjectUndo(owner, undoLabel);
+            assign(built);
+            EditorUtility.SetDirty(owner);
+            AnimatorGraphAccess.RebuildGraph();
+            return true;
+        }
 
-            var snapshots = new (TransitionSettings settings, TransitionTopology topo)[k];
-            for (var i = 0; i < k; i++)
+        /// <summary>
+        /// original 内で ordered に含まれる要素が占めていた位置へ、ordered の順で詰め直した配列を作る。
+        /// 並びが変わらない場合は false。
+        /// </summary>
+        private static bool TryBuildReordered<T>(T[] original, IReadOnlyList<T> ordered, out T[] built) where T : UnityEngine.Object
+        {
+            built = null;
+            if (original == null || ordered == null || ordered.Count < 2)
+                return false;
+
+            var orderedIds = new HashSet<int>();
+            foreach (var t in ordered)
             {
-                var t = userOrderedSelection[i];
-                var loc = FindTransitionLocation(t, controller);
-                if (loc == null || !loc.IsStateMachineNode || loc.StateMachine != parentStateMachine ||
-                    loc.SourceStateMachine != sourceStateMachineNode)
+                if (t == null || !orderedIds.Add(t.GetInstanceID()))
                     return false;
-                snapshots[i] = (Capture(t), BuildTopology(t, loc));
             }
 
-            var created = new AnimatorTransition[k];
-            for (var i = k - 1; i >= 0; i--)
-            {
-                var neu = CreateTransitionFromTopology(snapshots[i].topo);
-                if (neu is not AnimatorTransition at)
-                    return false;
-                ApplyOverwrite(at, snapshots[i].settings);
-                created[i] = at;
-            }
-
-            var built = new List<AnimatorTransition>(original.Count);
+            var result = new T[original.Length];
             var ci = 0;
-            foreach (var tr in original)
+            var changed = false;
+            for (var i = 0; i < original.Length; i++)
             {
-                if (tr != null && selectedIds.Contains(tr.GetInstanceID()))
-                    built.Add(created[ci++]);
+                var tr = original[i];
+                if (tr != null && orderedIds.Contains(tr.GetInstanceID()))
+                {
+                    if (ci >= ordered.Count)
+                        return false;
+                    result[i] = ordered[ci++];
+                    if (!ReferenceEquals(result[i], tr))
+                        changed = true;
+                }
                 else
-                    built.Add(tr);
+                {
+                    result[i] = tr;
+                }
             }
 
-            if (ci != k) return false;
+            if (ci != ordered.Count || !changed)
+                return false;
 
-            Undo.RegisterCompleteObjectUndo(controller, undoLabel);
-            parentStateMachine.SetStateMachineTransitions(sourceStateMachineNode, built.ToArray());
-            recreatedInUserOrder = Array.ConvertAll(created, x => (AnimatorTransitionBase)x);
+            built = result;
             return true;
         }
     }

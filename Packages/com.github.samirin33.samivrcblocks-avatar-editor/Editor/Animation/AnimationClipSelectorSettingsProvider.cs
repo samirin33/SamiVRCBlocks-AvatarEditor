@@ -4,7 +4,6 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 using Samirin33.Editor;
-using Samirin33.SamirinVRCUtility.AvatarEditor;
 
 namespace Samirin33.SamirinVRCUtility.AvatarEditor
 {
@@ -27,10 +26,11 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         {
             SamirinEditorStyleHelper.DrawWithBlueBackgroundForSettingsGui(() =>
             {
-                var settings = LoadOrCreateSettings();
+                // Preferences から初回作成した場合はアセット既定値のまま（Selector 用の初期値は入れない）
+                var settings = AnimationClipSelector.LoadOrCreateSettings(applySelectorDefaults: false);
                 if (settings == null)
                 {
-                    EditorGUILayout.HelpBox("設定アセットを読み込めませんでした。", MessageType.Warning);
+                    SamirinUi.Message("設定アセットを読み込めませんでした。", MessageType.Warning);
                     return;
                 }
 
@@ -38,14 +38,24 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 var ignoreClipsProp = so.FindProperty("_ignoreClips");
                 if (ignoreClipsProp == null)
                 {
-                    EditorGUILayout.HelpBox("IgnoreClips プロパティが見つかりません。", MessageType.Warning);
+                    SamirinUi.Message("IgnoreClips プロパティが見つかりません。", MessageType.Warning);
                     return;
                 }
 
                 EditorGUILayout.Space(4);
+                EditorGUI.BeginChangeCheck();
+                var replaceDropdown = EditorGUILayout.ToggleLeft(
+                    new GUIContent(
+                        "Animation ウィンドウの Clip ドロップダウンを置き換える",
+                        "有効時、Animation ウィンドウの Clip 選択を Animation Clip Selector と同じ一覧 UI に差し替えます（Harmony）。"),
+                    AnimationClipSelector.ReplaceAnimationWindowDropdown);
+                if (EditorGUI.EndChangeCheck())
+                    AnimationClipSelector.ReplaceAnimationWindowDropdown = replaceDropdown;
+
+                EditorGUILayout.Space(8);
                 const float helpBoxHeight = 52f;
                 var helpRect = EditorGUILayout.GetControlRect(false, helpBoxHeight);
-                EditorGUI.HelpBox(helpRect,
+                SamirinUi.Message(helpRect,
                     "ここに登録した AnimationClip は、レイヤー間の競合警告の対象外になります。\n" +
                     "（例: 意図的に複数レイヤーで使うクリップを追加）",
                     MessageType.Info);
@@ -64,7 +74,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
                 EditorGUILayout.Space(8);
                 EditorGUILayout.LabelField("無視しているコンフリクト", EditorStyles.boldLabel);
-                EditorGUILayout.HelpBox(
+                SamirinUi.Message(
                     "競合詳細ウィンドウの「このコンフリクトを無視する」で追加したパス＋属性です。戻すと警告が再表示されます。",
                     MessageType.Info);
 
@@ -83,7 +93,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
                         EditorGUILayout.BeginHorizontal();
                         EditorGUILayout.LabelField(new GUIContent(FormatIgnoredConflict(entry), entry.controllerPath + "\n" + entry.path), GUILayout.MinWidth(80));
-                        if (GUILayout.Button("戻す", GUILayout.Width(48)))
+                        if (SamirinUi.IconButton(SamirinUi.Icons.Refresh, "戻す", 28f))
                             removeIndex = i;
                         EditorGUILayout.EndHorizontal();
                     }
@@ -105,24 +115,6 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 if (GUILayout.Button("Animation Clip Selector を開く", GUILayout.Height(22)))
                     AnimationClipSelector.Open();
             });
-        }
-
-        static AnimationClipSelectorSettings LoadOrCreateSettings()
-        {
-            var path = AnimationClipSelector.SettingsAssetPath;
-            var settings = AssetDatabase.LoadAssetAtPath<AnimationClipSelectorSettings>(path);
-            if (settings != null) return settings;
-
-            var dir = Path.GetDirectoryName(path)?.Replace("\\", "/");
-            if (!string.IsNullOrEmpty(dir) && !AssetDatabase.IsValidFolder("Assets/SamiVRCBlocksAvatar"))
-                AssetDatabase.CreateFolder("Assets", "SamiVRCBlocksAvatar");
-            if (!string.IsNullOrEmpty(dir) && !AssetDatabase.IsValidFolder("Assets/SamiVRCBlocksAvatar/Editor"))
-                AssetDatabase.CreateFolder("Assets/SamiVRCBlocksAvatar", "Editor");
-
-            settings = ScriptableObject.CreateInstance<AnimationClipSelectorSettings>();
-            AssetDatabase.CreateAsset(settings, path);
-            AssetDatabase.SaveAssets();
-            return settings;
         }
 
         static string FormatIgnoredConflict(IgnoredConflictEntry entry)

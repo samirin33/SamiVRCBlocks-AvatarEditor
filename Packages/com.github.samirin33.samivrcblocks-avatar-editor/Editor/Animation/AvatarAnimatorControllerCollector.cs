@@ -122,8 +122,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 if (layer == null)
                     continue;
                 var layerType = layer.GetType();
-                var isDefault = layerType.GetField("isDefault", Flags)?.GetValue(layer) is bool b && b;
-                if (isDefault)
+                if (layerType.GetField("isDefault", Flags)?.GetValue(layer) is true)
                     continue;
                 if (!(layerType.GetField("animatorController", Flags)?.GetValue(layer) is RuntimeAnimatorController controller) || controller == null)
                     continue;
@@ -135,13 +134,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
 
         private static void AddUnique(List<AvatarControllerEntry> list, string label, RuntimeAnimatorController controller)
         {
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (list[i].Controller == controller)
-                    return;
-            }
-
-            list.Add(new AvatarControllerEntry { Label = label, Controller = controller });
+            if (!list.Exists(e => e.Controller == controller))
+                list.Add(new AvatarControllerEntry { Label = label, Controller = controller });
         }
 
         private static Type FindType(string fullName)

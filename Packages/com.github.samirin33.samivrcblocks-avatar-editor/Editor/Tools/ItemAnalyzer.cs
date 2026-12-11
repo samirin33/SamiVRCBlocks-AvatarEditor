@@ -173,11 +173,11 @@ namespace SamiVRCBlocksAvatar.Editor
                 EditorGUILayout.TextField("パス", _directoryPath ?? "");
 
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("再スキャン", GUILayout.Width(100)))
+            if (SamirinUi.IconButton(SamirinUi.Icons.Refresh, "再スキャン", 28f))
                 ScanPrefabs();
-            if (GUILayout.Button("全選択", GUILayout.Width(80)))
+            if (SamirinUi.IconButton(null, "全選択", 24f, "☑"))
                 SetAllSelected(true);
-            if (GUILayout.Button("全解除", GUILayout.Width(80)))
+            if (SamirinUi.IconButton(null, "全解除", 24f, "☐"))
                 SetAllSelected(false);
             if (GUILayout.Button("Exporterの配布フォルダ", GUILayout.Width(140)))
                 LoadDirectoryFromPackageExporter();
@@ -286,7 +286,7 @@ namespace SamiVRCBlocksAvatar.Editor
             EditorGUILayout.BeginHorizontal();
             using (new EditorGUI.DisabledScope(_entries.Count(e => e.selected) == 0))
             {
-                if (GUILayout.Button("選択プレファブを解析", GUILayout.Height(28)))
+                if (SamirinUi.IconLabelButton(SamirinUi.Icons.Apply, "選択プレファブを解析", "選択プレファブを解析", GUILayout.Height(28)))
                     AnalyzeSelected();
             }
 
@@ -342,14 +342,14 @@ namespace SamiVRCBlocksAvatar.Editor
         void DrawResultBlock(PrefabEntry e)
         {
             var r = e.result;
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            SamirinUi.BeginSection();
 
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField(e.name, EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             using (new EditorGUI.DisabledScope(r == null || !r.Success))
             {
-                if (GUILayout.Button("コピー", GUILayout.Width(60)))
+                if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "コピー", 24f))
                     CopyResult(e);
             }
             EditorGUILayout.EndHorizontal();
@@ -358,7 +358,7 @@ namespace SamiVRCBlocksAvatar.Editor
 
             if (!r.Success)
             {
-                EditorGUILayout.HelpBox(r.ErrorMessage ?? "解析に失敗しました。", MessageType.Error);
+                SamirinUi.Message(r.ErrorMessage ?? "解析に失敗しました。", MessageType.Error);
                 EditorGUILayout.EndVertical();
                 return;
             }
@@ -377,7 +377,7 @@ namespace SamiVRCBlocksAvatar.Editor
             if (!string.IsNullOrEmpty(r.WarningMessage))
             {
                 EditorGUILayout.Space(2);
-                EditorGUILayout.HelpBox(r.WarningMessage, MessageType.Warning);
+                SamirinUi.Message(r.WarningMessage, MessageType.Warning);
             }
 
             EditorGUILayout.EndVertical();
