@@ -420,6 +420,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             {
                 if (_overlayShown && _overlay != null)
                 {
+                    // レイヤー切替で BT 表示を離れるとき、いまのパン / ズームを根ごとに残し、次回は SavedViews から読み直す
+                    FlushCurrentView();
                     _overlay.style.display = DisplayStyle.None;
                     tool.Repaint();
                 }
@@ -676,8 +678,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (_content == null)
                 return;
             // 全体表示の確定前（_needFit）は記録しない。確定後の位置だけを BlendTree ごとに覚える
-            if (!_needFit && _lastRootId != 0 && IsValidView(_pan, _zoom))
-                SavedViews[_lastRootId] = new SavedView { Pan = _pan, Zoom = _zoom };
+            PersistCurrentView();
             if (_pan == _lastApplied.Pan && _zoom == _lastApplied.Zoom && _contentSize == _lastApplied.Size)
                 return;
             _lastApplied = new AppliedView { Pan = _pan, Zoom = _zoom, Size = _contentSize };
@@ -686,6 +687,22 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             _content.style.translate = new Translate(_pan.x, _pan.y);
             _content.style.scale = new Scale(new Vector3(_zoom, _zoom, 1f));
             RepaintOverlay();
+        }
+
+        private static void PersistCurrentView()
+        {
+            if (!_needFit && _lastRootId != 0 && IsValidView(_pan, _zoom))
+                SavedViews[_lastRootId] = new SavedView { Pan = _pan, Zoom = _zoom };
+        }
+
+        /// <summary>
+        /// 表示中ルートのパン / ズームを SavedViews へ書き、<see cref="_lastRootId"/> をクリアする。
+        /// レイヤー切替で同じ BT に戻ったとき SavedViews から再適用するために使う。
+        /// </summary>
+        public static void FlushCurrentView()
+        {
+            PersistCurrentView();
+            _lastRootId = 0;
         }
 
         private static void FitView(Rect canvas)

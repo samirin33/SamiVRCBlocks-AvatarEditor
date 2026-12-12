@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditorInternal;
@@ -47,12 +48,14 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                         GUILayout.MinHeight(EditorGUIUtility.singleLineHeight * 3f), GUILayout.ExpandWidth(true))
                     : EditorGUILayout.DelayedTextField(state.name, GUILayout.ExpandWidth(true));
 
-                var nextLinked = AnimatorUi.IconToggle(linked, "Linked", "Unlinked",
+                var nextLinked = AnimatorUi.IconToggle(linked, SamirinUi.Icons.Linked, SamirinUi.Icons.Unlinked,
                     "ステート名を Motion 名とリンク（オンの間は Motion を差し替えると名前も変わります）");
                 if (nextLinked != linked)
                 {
                     AnimatorStateNameLink.SetLinked(state, nextLinked);
                     linked = nextLinked;
+                    // リンク ON 時は Motion 名へリネーム済み。テキスト欄の旧名で上書き・リンク解除しない
+                    newName = state.name;
                     AnimatorGraphAccess.RebuildGraph();
                 }
 

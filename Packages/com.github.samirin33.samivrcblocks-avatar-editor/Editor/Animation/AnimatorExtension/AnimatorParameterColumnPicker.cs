@@ -251,6 +251,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
                 if (e.type == EventType.Repaint)
                 {
+                    if (!isFolder)
+                        DrawTypeGradient(row, fullName);
                     DrawRowBackground(row, isHighlighted, columnIndex == _activeColumn, e.mousePosition);
 
                     var iconRect = new Rect(row.x + 3f, row.y + 1f, 16f, 16f);
@@ -261,7 +263,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     }
                     else
                     {
-                        GUI.Label(iconRect, TypeBadge(fullName), _typeStyle);
+                        DrawTypeBadge(iconRect, fullName);
                     }
 
                     TempContent.text = label;
@@ -320,9 +322,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 var name = _results[i];
                 if (e.type == EventType.Repaint)
                 {
+                    DrawTypeGradient(row, name);
                     DrawRowBackground(row, i == _resultIndex, true, e.mousePosition);
-
-                    GUI.Label(new Rect(row.x + 3f, row.y + 1f, 16f, 16f), TypeBadge(name), _typeStyle);
+                    DrawTypeBadge(new Rect(row.x + 3f, row.y + 1f, 16f, 16f), name);
                     TempContent.text = GetLeaf(name);
                     var leafWidth = _rowStyle.CalcSize(TempContent).x;
                     _rowStyle.Draw(new Rect(row.x + 22f, row.y, leafWidth + 4f, row.height), TempContent, false, false, i == _resultIndex, false);
@@ -497,6 +499,24 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
         }
 
+        private void DrawTypeBadge(Rect iconRect, string fullName)
+        {
+            var type = _typeOf?.Invoke(fullName);
+            var prev = GUI.contentColor;
+            if (type.HasValue && TryGetParameterTypeColor(type.Value, out var color))
+                GUI.contentColor = color;
+            GUI.Label(iconRect, TypeBadge(fullName), _typeStyle);
+            GUI.contentColor = prev;
+        }
+
+        /// <summary>型色をパラメーターリストと同じ右からのグラデーションで描く。</summary>
+        private void DrawTypeGradient(Rect row, string fullName)
+        {
+            var type = _typeOf?.Invoke(fullName);
+            if (type.HasValue)
+                DrawParameterTypeGradient(row, type.Value);
+        }
+
         /// <summary>行が表示範囲に収まるよう調整した縦スクロール位置。</summary>
         private static float ScrollToRow(float scrollY, int row, float viewHeight)
         {
@@ -522,7 +542,11 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return;
             _rowStyle = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
             _rowStyle.onNormal.textColor = Color.white;
-            _typeStyle = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter };
+            _typeStyle = new GUIStyle(EditorStyles.miniLabel)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold
+            };
             _pathStyle = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
             _folderIcon = FolderIcon;
         }

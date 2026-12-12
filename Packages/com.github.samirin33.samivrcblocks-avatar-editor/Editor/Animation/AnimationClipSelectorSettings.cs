@@ -35,7 +35,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
     /// </summary>
     public class AnimationClipSelectorSettings : ScriptableObject
     {
-        [SerializeField] private float _itemSpacing = 2f;
+        [SerializeField] private float _itemSpacing = 0f;
         [SerializeField] private bool _showBlendTreeNested = true;
         [SerializeField] private List<ControllerClipEntry> _lastDisplayedClipPerController = new List<ControllerClipEntry>();
         [SerializeField] private List<AnimationClip> _ignoreClips = new List<AnimationClip>();

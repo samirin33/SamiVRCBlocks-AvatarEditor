@@ -53,6 +53,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static readonly MethodInfo ToolRebuildGraphMethod = Method(ToolType, "RebuildGraph");
         private static readonly MethodInfo ToolBuildBreadCrumbsMethod = Method(ToolType, "BuildBreadCrumbsFromSMHierarchy");
         private static readonly MethodInfo ToolAddBreadCrumbMethod = Method(ToolType, "AddBreadCrumb", new[] { typeof(Object), typeof(bool) });
+        private static readonly MethodInfo ToolStoreCurrentViewPositionMethod = Method(ToolType, "StoreCurrentViewPosition");
+        private static readonly MethodInfo ToolCenterViewMethod = Method(ToolType, "CenterView");
+        private static readonly MethodInfo ToolUpdateGraphMethod = Method(ToolType, "UpdateGraph");
 
         private static readonly FieldInfo ToolPanManipulatorField = Field(ToolType, "m_PanManipulator");
         private static readonly FieldInfo PanActiveField = Field(ToolPanManipulatorField?.FieldType, "m_Active");
@@ -508,6 +511,80 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             catch (Exception ex)
             {
                 Debug.LogWarning($"[SamiVRCBlocks] パンくず追加に失敗しました ({ex.GetType().Name}: {ex.Message})");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 表示中パンくず末尾の対象について、現在のパン / ズームを Unity 内蔵の ViewTransform キャッシュへ書き込む。
+        /// レイヤー切替前などに呼び、戻ってきたときに <see cref="CenterView"/> で復元できるようにする。
+        /// </summary>
+        public static void StoreCurrentViewPosition()
+        {
+            var tool = Tool;
+            if (tool == null || ToolStoreCurrentViewPositionMethod == null)
+                return;
+            try
+            {
+                ToolStoreCurrentViewPositionMethod.Invoke(tool, null);
+            }
+            catch (Exception)
+            {
+                // 内部実装差やウィンドウ閉鎖直後は無視
+            }
+        }
+
+        /// <summary>
+        /// パンくず末尾の対象に紐づく保存済みパン / ズームを復元する。未保存ならグラフ全体を中央へ。
+        /// </summary>
+        public static void CenterView()
+        {
+            var tool = Tool;
+            if (tool == null || ToolCenterViewMethod == null)
+                return;
+            try
+            {
+                ToolCenterViewMethod.Invoke(tool, null);
+            }
+            catch (Exception)
+            {
+                // 同上
+            }
+        }
+
+        /// <summary>
+        /// パンくず末尾に応じてステートマシン / BlendTree の表示を切り替える。
+        /// <c>AddBreadCrumb(..., updateViewPosition: false)</c> のあとに呼ばないと、BlendTree 表示へ戻らない。
+        /// </summary>
+        public static void UpdateGraph()
+        {
+            var tool = Tool;
+            if (tool == null || ToolUpdateGraphMethod == null)
+                return;
+            try
+            {
+                ToolUpdateGraphMethod.Invoke(tool, null);
+            }
+            catch (Exception)
+            {
+                // 同上
+            }
+        }
+
+        /// <summary>ステートマシン階層だけでパンくずを組み直し、末尾の ViewTransform を当てる。</summary>
+        public static bool TryBuildBreadCrumbsFromSMHierarchy(IList<AnimatorStateMachine> hierarchy)
+        {
+            var tool = Tool;
+            if (tool == null || ToolBuildBreadCrumbsMethod == null || hierarchy == null || hierarchy.Count == 0)
+                return false;
+            try
+            {
+                ToolBuildBreadCrumbsMethod.Invoke(tool, new object[] { hierarchy });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[SamiVRCBlocks] パンくず再構築に失敗しました ({ex.GetType().Name}: {ex.Message})");
                 return false;
             }
         }

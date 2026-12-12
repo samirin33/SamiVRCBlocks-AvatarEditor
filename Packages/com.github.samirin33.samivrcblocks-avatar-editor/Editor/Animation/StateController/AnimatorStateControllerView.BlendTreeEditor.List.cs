@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditorInternal;
@@ -70,10 +71,10 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
-                if (AnimatorUi.IconButton("Toolbar Plus", "空の Motion を追加", 28f))
+                if (AnimatorUi.IconButton(SamirinUi.Icons.Add, "空の Motion を追加", 28f))
                     editableChildren.Add(BtEditor_CreateEmptyChildMotion(blendType, allParams, editableChildren));
 
-                if (AnimatorUi.IconButton("BlendTree Icon", "空の BlendTree を追加", 28f) &&
+                if (AnimatorUi.IconButton(SamirinUi.Icons.BlendTree, "空の BlendTree を追加", 28f) &&
                     BtEditor_TryCreateEmbeddedEmptyBlendTree(bt, assetPath, out var subBt))
                 {
                     var c = BtEditor_CreateEmptyChildMotion(blendType, allParams, editableChildren);

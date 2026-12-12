@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
@@ -10,7 +11,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 {
     /// <summary>
     /// Animator 拡張の開発補助情報（ステート / パラメーターの色、遷移のカーブ、ステート名と Clip 名のリンク）。
-    /// 情報は AnimatorController アセット内の非表示 TextAsset（サブアセット）に JSON として内包する。
+    /// 情報は AnimatorController アセット内の非表示 TextAsset（サブアセット）に内包する。
+    /// JSON をそのまま書くと <c>{}</c> が Unity YAML パーサーの「Expected closing '}'」を誘発するため、
+    /// ディスク上は <c>b64.</c> 接頭辞付き Base64 で保持する（旧プレーン JSON も読み取り時に移行する）。
     /// TextAsset は Unity 標準の型なので、このツールが無い環境でもエラーや警告は出ず、単に無視される。
     /// 書き込めないコントローラー（読み取り専用パッケージ内など）の分は、そのセッション中だけメモリに保持する。
     /// この TextAsset はどこからも参照されないため、アバターのビルド（アセットバンドル）には含まれない。
@@ -22,6 +25,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         /// <summary>内包データ内でコントローラーの GUID を置き換えるトークン（コントローラーを複製しても復元できるようにする）。</summary>
         private const string GuidToken = "{guid}";
+
+        /// <summary>
+        /// TextAsset 本文が Base64 化された JSON であることを示す接頭辞。
+        /// コロンは使わない（YAML がキー区切りと誤認しないようにする）。
+        /// </summary>
+        private const string Base64Prefix = "b64.";
 
         private const string ControllerExtension = ".controller";
 
@@ -437,17 +446,23 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return;
             var guids = new List<string>(DirtyGuids);
             DirtyGuids.Clear();
+            var wrote = false;
             foreach (var guid in guids)
             {
                 try
                 {
-                    WriteEmbedded(guid);
+                    if (WriteEmbedded(guid))
+                        wrote = true;
                 }
                 catch (Exception ex)
                 {
                     Debug.LogWarning($"[SamiVRCBlocks] Animator 補助情報のコントローラーへの書き込みに失敗しました ({ex.GetType().Name}: {ex.Message})");
                 }
             }
+
+            // Base64 移行や色変更をディスクへ確定し、再インポート時の YAML 警告を止める
+            if (wrote)
+                AssetDatabase.SaveAssets();
         }
 
         private static void MarkDirty(params string[] keys)
@@ -525,13 +540,23 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return;
 
             Data data = null;
+            var needsBase64Rewrite = false;
             try
             {
                 var asset = FindEmbeddedAsset(path);
                 if (asset != null)
                 {
-                    var json = new SerializedObject(asset).FindProperty("m_Script")?.stringValue;
-                    data = string.IsNullOrEmpty(json) ? new Data() : JsonUtility.FromJson<Data>(json);
+                    var raw = new SerializedObject(asset).FindProperty("m_Script")?.stringValue;
+                    if (string.IsNullOrEmpty(raw))
+                    {
+                        data = new Data();
+                    }
+                    else
+                    {
+                        needsBase64Rewrite = !IsBase64Payload(raw);
+                        var json = DecodePayload(raw);
+                        data = string.IsNullOrEmpty(json) ? new Data() : JsonUtility.FromJson<Data>(json);
+                    }
                 }
             }
             catch
@@ -563,6 +588,13 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             RestoreKeys(data.linkedStates, _linkedStates, guid);
             RestoreKeys(data.unlinkedStates, _unlinkedStates, guid);
+
+            // 旧プレーン JSON は YAML パーサー警告の原因なので、書き込み可能な場合は Base64 へ移行する
+            if (needsBase64Rewrite && CanEmbed(path))
+            {
+                DirtyGuids.Add(guid);
+                QueueSave();
+            }
         }
 
         private static void RestoreKeys(List<string> source, HashSet<string> target, string guid)
@@ -577,6 +609,29 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         }
 
         private static bool IsOwnedBy(string key, string guid) => GetOwnerGuid(key) == guid;
+
+        private static bool IsBase64Payload(string raw) =>
+            !string.IsNullOrEmpty(raw) && raw.StartsWith(Base64Prefix, StringComparison.Ordinal);
+
+        private static string EncodePayload(string json) =>
+            Base64Prefix + Convert.ToBase64String(Encoding.UTF8.GetBytes(json ?? string.Empty));
+
+        /// <summary>Base64 本文、または互換用の旧プレーン JSON をデコードする。</summary>
+        private static string DecodePayload(string raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+                return null;
+            if (!IsBase64Payload(raw))
+                return raw;
+            try
+            {
+                return Encoding.UTF8.GetString(Convert.FromBase64String(raw.Substring(Base64Prefix.Length)));
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         private static void RemoveEntries(string guid)
         {
@@ -596,11 +651,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static IEnumerable<string> OwnedKeys(IEnumerable<string> keys, string guid) =>
             keys.Where(k => IsOwnedBy(k, guid)).OrderBy(k => k, StringComparer.Ordinal).Select(k => StripGuid(k, guid));
 
-        private static void WriteEmbedded(string guid)
+        /// <returns>ディスク上の TextAsset を更新したら true。</returns>
+        private static bool WriteEmbedded(string guid)
         {
             var path = AssetDatabase.GUIDToAssetPath(guid);
             if (!CanEmbed(path))
-                return;
+                return false;
 
             var data = new Data();
             data.colors.AddRange(OwnedEntries(_colors, guid).Select(e => new ColorEntry { key = e.key, color = e.value }));
@@ -608,30 +664,31 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             data.linkedStates.AddRange(OwnedKeys(_linkedStates, guid));
             data.unlinkedStates.AddRange(OwnedKeys(_unlinkedStates, guid));
 
-            var json = JsonUtility.ToJson(data);
+            var payload = EncodePayload(JsonUtility.ToJson(data));
             var existing = FindEmbeddedAsset(path);
             if (existing != null)
             {
                 var so = new SerializedObject(existing);
                 var prop = so.FindProperty("m_Script");
-                if (prop == null || prop.stringValue == json)
-                    return;
-                prop.stringValue = json;
+                if (prop == null || prop.stringValue == payload)
+                    return false;
+                prop.stringValue = payload;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(existing);
-                return;
+                return true;
             }
 
             var isEmpty = data.colors.Count == 0 && data.curves.Count == 0
                           && data.linkedStates.Count == 0 && data.unlinkedStates.Count == 0;
             if (isEmpty)
-                return;
+                return false;
             var controller = AssetDatabase.LoadMainAssetAtPath(path);
             if (controller == null)
-                return;
-            var created = new TextAsset(json) { name = EmbeddedAssetName, hideFlags = HideFlags.HideInHierarchy };
+                return false;
+            var created = new TextAsset(payload) { name = EmbeddedAssetName, hideFlags = HideFlags.HideInHierarchy };
             AssetDatabase.AddObjectToAsset(created, controller);
             EditorUtility.SetDirty(controller);
+            return true;
         }
 
         /// <summary>コントローラーが再インポートされた（外部更新・取得）ときに、内包データを読み直す。</summary>

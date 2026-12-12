@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -43,7 +44,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             {
                 AnimatorUsageListGUI.ControllerLabel(_controller);
                 if (!string.IsNullOrEmpty(_parameterName))
-                    GUILayout.Label(_parameterName, EditorStyles.boldLabel);
+                    GUILayout.Label(_parameterName, EditorStyles.boldLabel, GUILayout.ExpandWidth(false));
                 if (AnimatorUsageListGUI.CountAndRefreshButton(_usages.Count))
                     Search(AnimatorGraphAccess.ActiveController ?? _controller, _parameterName);
             }
@@ -75,17 +76,26 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     /// <summary>使用箇所ウィンドウ（パラメーター / Clip）共通の一覧描画と、クリックした使用箇所への移動。</summary>
     internal static class AnimatorUsageListGUI
     {
-        public static void ControllerLabel(AnimatorController controller) =>
-            GUILayout.Label(
-                new GUIContent(controller != null ? controller.name : "（コントローラーなし）", AssetPreview.GetMiniThumbnail(controller)),
-                EditorStyles.miniLabel);
+        private static readonly Vector2 ToolbarIconSize = new Vector2(16f, 16f);
+
+        public static void ControllerLabel(AnimatorController controller)
+        {
+            // AssetPreview / ObjectContent のアイコンは 256px のため、SetIconSize しないとツールバーが潰れて一覧に重なる
+            var content = controller != null
+                ? EditorGUIUtility.ObjectContent(controller, typeof(AnimatorController))
+                : new GUIContent("（コントローラーなし）");
+            var prev = EditorGUIUtility.GetIconSize();
+            EditorGUIUtility.SetIconSize(ToolbarIconSize);
+            GUILayout.Label(content, EditorStyles.miniLabel, GUILayout.ExpandWidth(false));
+            EditorGUIUtility.SetIconSize(prev);
+        }
 
         /// <summary>ツールバー右端の件数と再検索ボタン。押されたら true。</summary>
         public static bool CountAndRefreshButton(int count)
         {
             GUILayout.FlexibleSpace();
-            GUILayout.Label($"{count} 件", EditorStyles.miniLabel);
-            return GUILayout.Button(AnimatorUi.Icon("d_Refresh", "再検索"), EditorStyles.toolbarButton, GUILayout.Width(26f));
+            GUILayout.Label($"{count} 件", EditorStyles.miniLabel, GUILayout.ExpandWidth(false));
+            return GUILayout.Button(AnimatorUi.Icon(SamirinUi.Icons.Refresh, "再検索"), EditorStyles.toolbarButton, GUILayout.Width(26f));
         }
 
         public static void EmptyMessage(string text) =>
@@ -94,7 +104,10 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         /// <param name="makeLabel">行の表示内容。null を返した項目は描かない。</param>
         public static void DrawList(EditorWindow window, ref Vector2 scroll, AnimatorController controller, List<Usage> usages, Func<Usage, GUIContent> makeLabel)
         {
-            scroll = EditorGUILayout.BeginScrollView(scroll);
+            // 行テキストの希望幅で横スクロールが生えないよう、縦スクロールのみ
+            scroll = EditorGUILayout.BeginScrollView(scroll, false, false);
+            var prev = EditorGUIUtility.GetIconSize();
+            EditorGUIUtility.SetIconSize(ToolbarIconSize);
             foreach (var usage in usages)
             {
                 var label = makeLabel(usage);
@@ -102,6 +115,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     Navigate(controller, usage);
             }
 
+            EditorGUIUtility.SetIconSize(prev);
             EditorGUILayout.EndScrollView();
             if (Event.current.type == EventType.MouseMove)
                 window.Repaint();
@@ -110,7 +124,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static bool Row(GUIContent label)
         {
             var e = Event.current;
-            var rect = GUILayoutUtility.GetRect(label, EditorStyles.label, GUILayout.ExpandWidth(true), GUILayout.Height(EditorGUIUtility.singleLineHeight + 2f));
+            // GetRect(content) だと長い文字列の希望幅で一覧全体が横に伸びるため、高さだけ確保する
+            var rect = GUILayoutUtility.GetRect(0f, EditorGUIUtility.singleLineHeight + 2f, GUILayout.ExpandWidth(true));
             if (e.type == EventType.Repaint && rect.Contains(e.mousePosition))
                 EditorGUI.DrawRect(rect, new Color(0.35f, 0.65f, 1f, 0.15f));
             GUI.Label(new Rect(rect.x + 4f, rect.y + 1f, rect.width - 8f, rect.height - 2f), label);

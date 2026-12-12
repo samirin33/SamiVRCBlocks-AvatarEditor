@@ -8,6 +8,13 @@ using Samirin33.AvatarEditor.Animation.Editor;
 
 namespace Samirin33.SamirinVRCUtility.AvatarEditor
 {
+    /// <summary>BlendTree 登録順の 1 要素（Clip か入れ子グループのどちらか）。</summary>
+    internal sealed class ClipGroupOrderedItem
+    {
+        public AnimationClip Clip;
+        public ClipGroup Child;
+    }
+
     /// <summary>レイヤー内のクリップグループ（サブステートマシン階層を保持）</summary>
     internal class ClipGroup
     {
@@ -17,6 +24,8 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         public string AnimatorScopePath;
         public List<AnimationClip> Clips = new List<AnimationClip>();
         public List<ClipGroup> Children = new List<ClipGroup>();
+        /// <summary>BlendTree 入れ子時の children 登録順。null なら Children の後に Clips（名前順）。</summary>
+        public List<ClipGroupOrderedItem> OrderedItems;
         public int TotalClipCount => Clips.Count + Children.Sum(c => c.TotalClipCount);
     }
 
@@ -78,6 +87,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             _ui.ConfigureHost(AnimationClipSelectorUI.HostKind.DedicatedWindow);
             SyncSerializedFieldsToUi();
             Undo.undoRedoPerformed += OnUndoRedoPerformed;
+            _ui.RequestSearchFocus();
 
             if (_lastSelectedClip != null)
             {
@@ -160,7 +170,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             settings = CreateInstance<AnimationClipSelectorSettings>();
             if (applySelectorDefaults)
             {
-                settings.ItemSpacing = 2f;
+                settings.ItemSpacing = 0f;
                 settings.ShowBlendTreeNested = false;
             }
             AssetDatabase.CreateAsset(settings, SettingsAssetPath);

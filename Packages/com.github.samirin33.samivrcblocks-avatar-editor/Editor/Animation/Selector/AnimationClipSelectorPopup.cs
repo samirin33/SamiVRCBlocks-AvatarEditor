@@ -104,6 +104,8 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
                 _ui.LastActiveRoot = root;
             }
+
+            _ui.RequestSearchFocus();
         }
 
         public override void OnClose()

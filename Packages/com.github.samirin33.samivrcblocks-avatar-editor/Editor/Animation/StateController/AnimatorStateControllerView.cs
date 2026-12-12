@@ -83,8 +83,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private readonly HashSet<int> _selectedRowIndices = new HashSet<int>();
 
         /// <summary>
-        /// テキスト入力中に別トランジションへ選択が移るとき、入力確定後の次 Layout で適用する選択。
-        /// 同じイベント内でバインド先を変えると、未確定テキストが移動先のフィールドへ書き込まれる。
+        /// 次の Layout で適用する行選択。
+        /// MouseDown は Layout と Repaint の間に来るため、その場で選ぶと条件パネルの
+        /// コントロール数が食い違い、遷移条件を編集できなくなる。テキスト確定にも使う。
         /// </summary>
         private bool _pendingTransitionSelectionActive;
         private FocusedListBucket _pendingSelectionBucket = FocusedListBucket.None;
@@ -97,6 +98,14 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private List<AnimatorTransitionBase> _conditionEditTargetTransitions;
         private List<AnimatorController> _conditionEditMenuControllers;
         private readonly Dictionary<int, UnityEditor.Editor> _behaviourEditors = new Dictionary<int, UnityEditor.Editor>();
+
+        /// <summary>Behaviour ドラッグ並べ替え中の元 index。非ドラッグ時は -1。</summary>
+        private int _behaviourDragFrom = -1;
+
+        /// <summary>ドロップ予定の挿入位置（0..件数。件数は末尾）。</summary>
+        private int _behaviourDragInsert = -1;
+
+        private readonly List<Rect> _behaviourBlockRects = new List<Rect>();
 
         private int _lastStructureSignature;
 

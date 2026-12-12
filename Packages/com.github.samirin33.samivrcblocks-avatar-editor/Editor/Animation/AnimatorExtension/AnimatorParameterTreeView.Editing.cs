@@ -339,11 +339,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             {
                 AddItem(menu, "名前を変更 (F2)", !liveLink && !multi, BeginRenameSelected);
                 AddItem(menu, "複製 (Ctrl+D)", !liveLink, DuplicateSelected);
-                AddItem(menu, "コピー (Ctrl+C)", true, CopySelected);
+                AddItem(menu, "コピー (Ctrl+C)", true, () => CopySelected());
             }
 
-            AddItem(menu, WithClipboardCount("ペースト (Ctrl+V)"), canPaste, () => Paste(point, preserveAbsolutePath: false));
-            AddItem(menu, WithClipboardCount("絶対パスでペースト (Ctrl+Shift+V)"), canPaste, () => Paste(point, preserveAbsolutePath: true));
+            AddItem(menu, WithClipboardCount("ペースト (Ctrl+V)"), canPaste, () => Paste(point, preserveAbsolutePath: true));
+            AddItem(menu, CopyLeafNameLabel() + " (Ctrl+Shift+C)", CollectLeafNameText().Length > 0, CopyLeafNamesToClipboard);
+            AddItem(menu, WithClipboardCount("選択に名前のみペースト (Ctrl+Shift+V)"), canPaste, () => Paste(point, preserveAbsolutePath: false));
 
             if (node == null)
             {
@@ -351,7 +352,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return;
             }
 
-            AddItem(menu, CopyNameLabel() + " (Ctrl+Shift+C)", CollectCopyNameText().Length > 0, CopyNamesToClipboard);
             menu.AddSeparator("");
             AddItem(menu, "削除 (Delete)", !liveLink, DeleteSelected);
             menu.AddSeparator("");
@@ -387,33 +387,32 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             menu.ShowAsContext();
         }
 
-        /// <summary>選択項目の名前（パラメーターはフルパス、パラメーターが無くフォルダだけならフォルダのパス）を改行区切りで返す。</summary>
-        private string CollectCopyNameText()
+        /// <summary>選択項目の葉名のみ（階層なし）を改行区切りで返す。</summary>
+        private string CollectLeafNameText()
         {
             var parameterNames = new HashSet<string>(SelectedPaths(folders: false), StringComparer.Ordinal);
             if (parameterNames.Count > 0)
             {
-                // コントローラー上の並び順でそろえる
                 var ordered = _controller != null
-                    ? _controller.parameters.Select(p => p.name).Where(parameterNames.Contains).ToList()
-                    : parameterNames.ToList();
+                    ? _controller.parameters.Select(p => p.name).Where(parameterNames.Contains).Select(GetLeaf)
+                    : parameterNames.Select(GetLeaf);
                 return string.Join("\n", ordered);
             }
 
-            return string.Join("\n", SelectedPaths(folders: true).OrderBy(s => s, StringComparer.Ordinal));
+            return string.Join("\n", SelectedPaths(folders: true).Select(GetLeaf).OrderBy(s => s, StringComparer.Ordinal));
         }
 
-        private string CopyNameLabel()
+        private string CopyLeafNameLabel()
         {
             var parameterCount = SelectedPaths(folders: false).Count();
             if (parameterCount == 0)
-                return "フォルダのパスをクリップボードにコピー";
-            return parameterCount > 1 ? "パラメーター名をクリップボードにコピー（改行区切り）" : "パラメーター名をクリップボードにコピー";
+                return "フォルダ名のみコピー";
+            return "パラメーター名のみコピー";
         }
 
-        private void CopyNamesToClipboard()
+        private void CopyLeafNamesToClipboard()
         {
-            var text = CollectCopyNameText();
+            var text = CollectLeafNameText();
             if (text.Length > 0)
                 EditorGUIUtility.systemCopyBuffer = text;
         }
@@ -455,7 +454,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             return string.Join("/", common.Take(length));
         }
 
-        private void CopySelected()
+        /// <param name="syncSystemClipboard">true なら OS クリップボードへ絶対階層名も書き出す（複製時は false）。</param>
+        private void CopySelected(bool syncSystemClipboard = true)
         {
             var selected = GetSelectedParameters(out var basePath);
             if (selected.Count == 0)
@@ -463,6 +463,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             Clipboard.Clear();
             ClipboardBasePath = basePath;
             Clipboard.AddRange(selected.Select(ClipboardEntry.From));
+            if (syncSystemClipboard)
+                EditorGUIUtility.systemCopyBuffer = string.Join("\n", selected.Select(p => p.name));
         }
 
         /// <param name="preserveAbsolutePath">
@@ -478,23 +480,16 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var names = new HashSet<string>(_controller.parameters.Select(p => p.name), StringComparer.Ordinal);
             var insertAt = FindInsertIndex(_controller.parameters.ToList(), point);
 
-            // 相対ペーストのリマップ対象は「コピー側の相対パス先頭」だけ。
-            // フルパス先頭を見ると挿入先フォルダ（Dest）に " 1" が付いてしまう。
-            // 絶対ペーストはフルパス先頭フォルダをリマップする。
-            var pathNames = Clipboard
-                .Select(e => preserveAbsolutePath ? e.absoluteName ?? "" : GetClipboardRelativeName(e))
-                .ToList();
-            var remapTop = BuildUniqueTopFolderRemap(pathNames, folder, names);
-
+            // 衝突時は葉名だけをナンバリングする（先頭フォルダは変えず、既存階層へ合流させる）
             var toAdd = new List<AnimatorControllerParameter>(Clipboard.Count);
-            for (var i = 0; i < Clipboard.Count; i++)
+            foreach (var entry in Clipboard)
             {
-                var path = ApplyTopFolderRemap(pathNames[i], remapTop);
+                var path = preserveAbsolutePath ? entry.absoluteName ?? "" : GetClipboardRelativeName(entry);
                 var name = preserveAbsolutePath ? path : Combine(folder, path);
                 if (names.Contains(name))
                     name = MakeUnique(name, names);
                 names.Add(name);
-                toAdd.Add(Clipboard[i].ToParameter(name));
+                toAdd.Add(entry.ToParameter(name));
             }
 
             AddParametersCommitted(toAdd, insertAt);
@@ -527,42 +522,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             return absolute.Substring(basePath.Length + 1);
         }
 
-        private static string ApplyTopFolderRemap(string relativeName, Dictionary<string, string> remapTop)
-        {
-            if (remapTop.Count == 0 || string.IsNullOrEmpty(relativeName))
-                return relativeName;
-            var slash = relativeName.IndexOf('/');
-            if (slash <= 0)
-                return relativeName;
-            var top = relativeName.Substring(0, slash);
-            return remapTop.TryGetValue(top, out var newTop) ? newTop + relativeName.Substring(slash) : relativeName;
-        }
-
         /// <summary>
-        /// 相対パス先頭フォルダが、貼り付け先 <paramref name="folder"/> 配下ですでに使われていれば、
-        /// その先頭フォルダだけを一意名へ振り直す（構造は保つ）。
-        /// </summary>
-        private static Dictionary<string, string> BuildUniqueTopFolderRemap(List<string> relativeNames, string folder, HashSet<string> names)
-        {
-            bool FolderInUse(string top) => names.Any(n => IsUnderFolder(n, Combine(folder, top)));
-
-            var result = new Dictionary<string, string>(StringComparer.Ordinal);
-            var tops = relativeNames
-                .Select(n => n != null && n.IndexOf('/') is var s && s > 0 ? n.Substring(0, s) : null)
-                .Where(t => t != null)
-                .Distinct();
-            foreach (var top in tops)
-            {
-                if (FolderInUse(top))
-                    result[top] = EnumerateUniqueNames(top).First(candidate => !FolderInUse(candidate));
-            }
-
-            return result;
-        }
-
-        /// <summary>
-        /// 衝突時の一意名。末尾セグメントの既存番号（純数字、または " 名 N"）を進め、
-        /// 番号が無ければ " 1", " 2", ... を付ける。
+        /// 衝突時の一意名。葉名の既存番号（純数字、または " 名 N"）を進め、
+        /// 番号が無ければ葉名へ " 1", " 2", ... を付ける（フォルダ階層は維持）。
         /// </summary>
         private static string MakeUnique(string name, HashSet<string> names) =>
             EnumerateUniqueNames(name).First(candidate => !names.Contains(candidate));
@@ -587,7 +549,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             else
             {
                 for (var i = 1; ; i++)
-                    yield return $"{name} {i}";
+                    yield return Combine(parent, $"{leaf} {i}");
             }
         }
 
@@ -615,7 +577,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return;
             var backup = Clipboard.ToList();
             var backupBase = ClipboardBasePath;
-            CopySelected();
+            CopySelected(syncSystemClipboard: false);
             // 複製は選択範囲の直下（選択の親フォルダの共通部分）へ入れる
             Paste(new InsertPoint { Folder = basePath, AfterName = selected[selected.Count - 1].name }, preserveAbsolutePath: false);
             Clipboard.Clear();

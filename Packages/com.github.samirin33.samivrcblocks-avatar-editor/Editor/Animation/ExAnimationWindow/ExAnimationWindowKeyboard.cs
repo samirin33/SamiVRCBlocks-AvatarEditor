@@ -7,7 +7,8 @@ using Samirin33.AvatarEditor.Patching.Editor;
 namespace Samirin33.AvatarEditor.Animation.Editor
 {
     /// <summary>
-    /// ドープシートで複数キー選択中に C キーでカーブパレットを開く。
+    /// ドープシートで複数キー選択中に Shift+C でカーブパレットを開く。
+    /// 素の C は Unity 標準のキー接線モード切替のため使わない。
     /// </summary>
     [InitializeOnLoad]
     internal static class ExAnimationWindowKeyboard
@@ -24,7 +25,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 var dopeSheetType = AnimationWindowInternalTypes.Require(
                     AnimationWindowInternalTypes.DopeSheetEditor, "DopeSheetEditor");
 
-                // OnGUI の先頭で C を拾う（HandleKeyboard はコマンド系のみ）
+                // OnGUI の先頭で Shift+C を拾う（HandleKeyboard はコマンド系のみ）
                 harmony.Patch(
                     AnimationWindowInternalTypes.RequireDeclaredMethod(dopeSheetType, "OnGUI", new[] { typeof(Rect), typeof(Vector2) }),
                     prefix: AnimationWindowInternalTypes.Hook(typeof(ExAnimationWindowKeyboard), nameof(OnGuiPrefix)));
@@ -43,7 +44,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             var evt = Event.current;
             if (evt == null || evt.type != EventType.KeyDown)
                 return;
-            if (evt.keyCode != KeyCode.C || evt.control || evt.alt || evt.command)
+            // Unity 標準の C（接線モード切替）とぶつからないよう Shift 必須
+            if (evt.keyCode != KeyCode.C || !evt.shift || evt.control || evt.alt || evt.command)
                 return;
             if (EditorGUIUtility.editingTextField)
                 return;

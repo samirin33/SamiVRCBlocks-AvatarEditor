@@ -263,7 +263,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 {
                     case "SelectAll": SelectAllVisible(); e.Use(); break;
                     case "Copy": CopySelected(); e.Use(); break;
-                    case "Paste": DeferAction(() => Paste(ResolveInsertPoint(), preserveAbsolutePath: false)); e.Use(); break;
+                    // Ctrl+V: 絶対階層を維持してペースト（相対は Ctrl+Shift+V）
+                    case "Paste": DeferAction(() => Paste(ResolveInsertPoint(), preserveAbsolutePath: true)); e.Use(); break;
                     case "Duplicate": DeferAction(DuplicateSelected); e.Use(); break;
                     case "Delete":
                     case "SoftDelete": DeferAction(DeleteSelected); e.Use(); break;
@@ -312,12 +313,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     e.Use();
                     break;
                 case KeyCode.C when ctrlShift:
-                    CopyNamesToClipboard();
+                    CopyLeafNamesToClipboard();
                     e.Use();
                     break;
-                // Ctrl+Shift+V: コピー元の絶対階層を保ったままペースト（通常の Ctrl+V は ExecuteCommand）
+                // Ctrl+Shift+V: 選択階層へ名前のみ（相対）ペースト（絶対は通常の Ctrl+V = ExecuteCommand）
                 case KeyCode.V when ctrlShift && Clipboard.Count > 0 && !AnimatorGraphAccess.LiveLink:
-                    DeferAction(() => Paste(ResolveInsertPoint(), preserveAbsolutePath: true));
+                    DeferAction(() => Paste(ResolveInsertPoint(), preserveAbsolutePath: false));
                     e.Use();
                     break;
                 case KeyCode.Delete:

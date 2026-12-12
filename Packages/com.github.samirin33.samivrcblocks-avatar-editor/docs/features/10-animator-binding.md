@@ -29,7 +29,7 @@ Animator 編集でキーボードショートカットを扱えるようにし�
 | `Alt + A` | Merged Paste Additive — 追加ペースト |
 | `Alt + M` | New Transition Converge To Last — 最後のステートへ収束 |
 | `T` | New Transition Diverge From First — 先頭から拡散 |
-| `Alt + N` | New State At Screen Center — 画面中心に新規ステート |
+| `N` | New State At Screen Center — 画面中心に新規ステート |
 
 - `Converge To Last` / `Diverge From First` は、単一選択時は次のステート選択で 1 本のトランジションを作成できます
 - キー割り当ては Unity の「Edit > Shortcuts...」で `Samirin` 検索から変更できます

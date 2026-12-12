@@ -125,7 +125,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             EditorGUILayout.BeginHorizontal();
             GUILayout.FlexibleSpace();
 
-            if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "名前をコピー", 28f))
+            if (SamirinUi.IconButton(SamirinUi.Icons.TextCopy, "名前をコピー", 28f))
                 EditorGUIUtility.systemCopyBuffer = p.Name;
 
             bool hasParam = controller != null && VRCAvatarParamSetterCore.HasParameter(controller, p.Name);

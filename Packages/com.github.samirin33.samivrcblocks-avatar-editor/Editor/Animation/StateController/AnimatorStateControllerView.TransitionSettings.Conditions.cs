@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditorInternal;
@@ -32,7 +33,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
-                addCondition = AnimatorUi.IconButton("Toolbar Plus", "条件を追加", 28f);
+                addCondition = AnimatorUi.IconButton(SamirinUi.Icons.Add, "条件を追加", 28f);
             }
 
             if (!addCondition)
@@ -166,7 +167,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             var valueChanged = DrawConditionValueFieldRect(rVal, pType, ref newMode, ref newTh);
 
-            if (GUI.Button(rDel, EditorGUIUtility.IconContent("winbtn_win_close")))
+            if (GUI.Button(rDel, SamirinUi.Icon(SamirinUi.Icons.Delete, "削除")))
             {
                 EditorApplication.delayCall += () =>
                 {

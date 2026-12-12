@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditorInternal;
@@ -291,8 +292,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         /// <summary>右上の「全体に合わせる」「入力値を 0 に戻す」ボタン。</summary>
         private static void BtEditor_DrawPreviewButtons(Rect r, int key, out bool fit, out bool resetInput)
         {
-            fit = key != 0 && AnimatorUi.IconButton(new Rect(r.xMax - 24f, r.y + 1f, 22f, 16f), "d_ViewToolZoom", "表示範囲を全体に合わせる");
-            resetInput = key != 0 && AnimatorUi.IconButton(new Rect(r.xMax - 48f, r.y + 1f, 22f, 16f), "d_Refresh", "入力値（赤）を 0 に戻す");
+            fit = key != 0 && AnimatorUi.IconButton(new Rect(r.xMax - 24f, r.y + 1f, 22f, 16f), SamirinUi.Icons.Zoom, "表示範囲を全体に合わせる");
+            resetInput = key != 0 && AnimatorUi.IconButton(new Rect(r.xMax - 48f, r.y + 1f, 22f, 16f), SamirinUi.Icons.Refresh, "入力値（赤）を 0 に戻す");
         }
 
         private static void BtEditor_DrawPreviewRangeLabel(Rect r, string text, Color labelC)

@@ -349,7 +349,7 @@ namespace SamiVRCBlocksAvatar.Editor
             GUILayout.FlexibleSpace();
             using (new EditorGUI.DisabledScope(r == null || !r.Success))
             {
-                if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "コピー", 24f))
+                if (SamirinUi.IconButton(SamirinUi.Icons.TextCopy, "コピー", 24f))
                     CopyResult(e);
             }
             EditorGUILayout.EndHorizontal();

@@ -29,9 +29,35 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
     /// <summary>クリップ一覧（フォールダウン・各行・警告アイコン）の描画。</summary>
     public partial class AnimationClipSelector
     {
-        private const float ClipRowHeight = 20f;
+        private const float ClipRowHeight = 16f;
+        private const float HeaderFoldoutHeight = 16f;
         private const string ConflictIconName = "sv_icon_dot15_pix16_gizmo";
         private const string MissingIconName = "sv_icon_dot12_pix16_gizmo";
+
+        private static GUIStyle _headerFoldoutStyle;
+
+        private static GUIStyle HeaderFoldoutStyle
+        {
+            get
+            {
+                if (_headerFoldoutStyle == null)
+                {
+                    // miniLabel 相当の小ささにしつつ、上下を潰して見切れないようにする
+                    _headerFoldoutStyle = new GUIStyle(EditorStyles.foldout)
+                    {
+                        fontSize = EditorStyles.miniLabel.fontSize,
+                        fontStyle = FontStyle.Normal,
+                        alignment = TextAnchor.MiddleLeft,
+                        clipping = TextClipping.Overflow,
+                        fixedHeight = 0f,
+                    };
+                    _headerFoldoutStyle.margin = new RectOffset(0, 0, 0, 0);
+                    _headerFoldoutStyle.padding = new RectOffset(
+                        _headerFoldoutStyle.padding.left, 2, 1, 1);
+                }
+                return _headerFoldoutStyle;
+            }
+        }
 
         internal static GUIContent IconContent(string iconName, string fallbackText, string tooltip)
         {
@@ -44,7 +70,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private static bool HasConflict(ConflictEntry[] entries) => entries != null && entries.Length > 0;
 
-        /// <summary>レイヤー（isLayer）またはサブグループのフォールダウンと、展開時はその中身を描画する。検索で 0 件なら何も描かない。</summary>
+        /// <summary>レイヤー（isLayer）またはサブグループのフォールダウンと、展開時はその中身を描画する。検索で 0 件なら何も描かない。Alt+クリックで配下もまとめて開閉。</summary>
         internal static void DrawGroupFoldout(ClipListDrawContext ctx, ClipGroup group, string name, string path, bool isLayer)
         {
             var matchingCount = GetMatchingClipCount(group, ctx.SearchFilter);
@@ -56,18 +82,27 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             if (!ctx.FoldoutState.TryGetValue(key, out var expanded))
                 expanded = true;
 
-            var blockHeight = (isLayer ? 13f : ClipRowHeight) + ctx.Settings.ItemSpacing;
+            var blockHeight = HeaderFoldoutHeight + ctx.Settings.ItemSpacing;
             var foldoutRect = EditorGUILayout.GetControlRect(false, blockHeight);
             if (!expanded && ctx.ActiveClip != null && ContainsClip(group, ctx.ActiveClip))
                 EditorGUI.DrawRect(foldoutRect, new Color(0.3f, 0.5f, 0.8f, isLayer ? 0.1f : 0.15f));
 
             var countLabel = hasSearch ? $"{matchingCount}/{group.TotalClipCount}件" : $"{group.TotalClipCount}件";
-            expanded = EditorGUI.Foldout(
-                new Rect(foldoutRect.x, foldoutRect.y, foldoutRect.width, isLayer ? 18f : ClipRowHeight),
-                expanded,
+            var foldoutLabel = new GUIContent(
                 $"{name} ({countLabel})",
-                true);
-            ctx.FoldoutState[key] = expanded;
+                "Alt+クリック: 配下のフォールアウトもまとめて開閉");
+            var prevExpanded = expanded;
+            expanded = EditorGUI.Foldout(
+                new Rect(foldoutRect.x, foldoutRect.y, foldoutRect.width, HeaderFoldoutHeight),
+                expanded,
+                foldoutLabel,
+                true,
+                HeaderFoldoutStyle);
+            if (expanded != prevExpanded && Event.current.alt)
+                SetGroupFoldouts(group, ctx.ControllerPath, path, expanded, ctx.FoldoutState);
+            else
+                ctx.FoldoutState[key] = expanded;
+
             if (!expanded)
             {
                 DrawFoldoutIssueIcons(group, foldoutRect, ctx);
@@ -78,13 +113,10 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             GUI.backgroundColor = isLayer ? new Color(0.97f, 0.98f, 1f) : new Color(0.92f, 0.94f, 1f);
             SamirinUi.BeginSection();
             GUI.backgroundColor = oldBg;
-            GUILayout.Space(4);
             var indent = isLayer ? 1 : 2;
             EditorGUI.indentLevel += indent;
-            GUILayout.Space(2);
             DrawClipGroup(group, path, ctx);
             EditorGUI.indentLevel -= indent;
-            GUILayout.Space(4);
             EditorGUILayout.EndVertical();
         }
 
@@ -102,14 +134,14 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             var iconX = foldoutRect.xMax - 6f;
             if (hasConflict)
             {
-                GUI.Label(new Rect(iconX - 20f, foldoutRect.y, 20f, 18f),
+                GUI.Label(new Rect(iconX - 20f, foldoutRect.y, 20f, HeaderFoldoutHeight),
                     IconContent(ConflictIconName, "!", "この配下にコンフリクトがあります"));
                 iconX -= 22f;
             }
 
             if (hasMissing)
             {
-                GUI.Label(new Rect(iconX - 20f, foldoutRect.y, 20f, 18f),
+                GUI.Label(new Rect(iconX - 20f, foldoutRect.y, 20f, HeaderFoldoutHeight),
                     IconContent(MissingIconName, "M", "この配下に Missing があります"));
             }
         }
@@ -133,14 +165,35 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
 
         private static void DrawClipGroup(ClipGroup group, string pathPrefix, ClipListDrawContext ctx)
         {
+            var animatorScopePath = string.IsNullOrEmpty(group.AnimatorScopePath) ? pathPrefix : group.AnimatorScopePath;
+            var indentPx = (pathPrefix.Split('|').Length - 1) * 16;
+
+            // BlendTree 入れ子: children 登録順（Clip と入れ子 BT を混在）
+            if (group.OrderedItems != null)
+            {
+                var rowIndex = 0;
+                foreach (var item in group.OrderedItems)
+                {
+                    if (item == null) continue;
+                    if (item.Child != null)
+                    {
+                        DrawGroupFoldout(ctx, item.Child, item.Child.Name, pathPrefix + "|" + item.Child.Name, isLayer: false);
+                        continue;
+                    }
+
+                    if (item.Clip == null || !ClipMatchesSearch(item.Clip, ctx.SearchFilter))
+                        continue;
+                    DrawClipRow(ctx, item.Clip, rowIndex++, indentPx, animatorScopePath);
+                }
+                return;
+            }
+
             foreach (var child in group.Children)
                 DrawGroupFoldout(ctx, child, child.Name, pathPrefix + "|" + child.Name, isLayer: false);
 
             if (group.Clips.Count == 0)
                 return;
 
-            var animatorScopePath = string.IsNullOrEmpty(group.AnimatorScopePath) ? pathPrefix : group.AnimatorScopePath;
-            var indentPx = (pathPrefix.Split('|').Length - 1) * 20;
             var sortedClips = group.Clips.OrderBy(c => c != null ? c.name : "").ToList();
             for (int i = 0; i < sortedClips.Count; i++)
             {

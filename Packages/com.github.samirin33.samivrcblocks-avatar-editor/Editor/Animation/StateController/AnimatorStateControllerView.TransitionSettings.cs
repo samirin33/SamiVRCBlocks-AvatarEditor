@@ -24,8 +24,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var sig = BuildSelectionSignature(rows);
             if (sig != _lastConditionBufferSignature)
             {
-                // バインド先が変わったフレームでは、編集中テキストを移動先へ書かない。
-                // クリック由来の切り替えはフィールド描画後に確定してから次 Layout でバインドする。
+                // 行選択は次 Layout で確定済み。ここではバッファだけ差し替える。
+                // 編集中テキストは ReleasePendingTransitionTextFocus 側で先に確定している。
                 if (EditorGUIUtility.editingTextField)
                     CommitActiveTextFieldAndClearFocus();
                 _lastConditionBufferSignature = sig;
@@ -199,6 +199,10 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             foreach (var c in CollectAnimatorControllers(transitions))
                 Undo.RegisterCompleteObjectUndo(c, name);
+            // 条件はトランジション側のプロパティなので、サブアセットにも Undo を付けて確実に残す
+            var trs = transitions.Where(t => t != null).Cast<Object>().Distinct().ToArray();
+            if (trs.Length > 0)
+                Undo.RecordObjects(trs, name);
         }
 
         private static void MarkTransitionsDirty(IEnumerable<AnimatorTransitionBase> transitions)

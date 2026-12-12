@@ -350,7 +350,10 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             };
             if (blendTree == null) return group;
 
-            var clipsSet = new HashSet<AnimationClip>();
+            // BlendTree.children の登録順を保つ（名前ソートしない）
+            var clips = new List<AnimationClip>();
+            var seenClips = new HashSet<AnimationClip>();
+            var ordered = new List<ClipGroupOrderedItem>();
             foreach (var child in blendTree.children)
             {
                 if (child.motion == null) continue;
@@ -358,17 +361,25 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 if (child.motion is AnimationClip motionClip)
                 {
                     var resolved = ResolveClip(motionClip, overrideMap);
-                    if (resolved != null)
-                        clipsSet.Add(resolved);
+                    if (resolved == null || !seenClips.Add(resolved))
+                        continue;
+                    clips.Add(resolved);
+                    ordered.Add(new ClipGroupOrderedItem { Clip = resolved });
                 }
                 else if (child.motion is BlendTree childBlendTree)
                 {
                     var childFullPath = fullPath + "|" + stateName + ": " + childBlendTree.name;
-                    AddIfNotEmpty(group, BuildClipGroupFromBlendTree(childBlendTree, overrideMap, stateName, animatorScopePath, childFullPath));
+                    var childGroup = BuildClipGroupFromBlendTree(
+                        childBlendTree, overrideMap, stateName, animatorScopePath, childFullPath);
+                    if (childGroup == null || (childGroup.Clips.Count == 0 && childGroup.Children.Count == 0))
+                        continue;
+                    group.Children.Add(childGroup);
+                    ordered.Add(new ClipGroupOrderedItem { Child = childGroup });
                 }
             }
 
-            group.Clips = clipsSet.ToList();
+            group.Clips = clips;
+            group.OrderedItems = ordered;
             return group;
         }
 

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditorInternal;
@@ -23,7 +24,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             EditorGUILayout.BeginHorizontal();
             GUILayout.FlexibleSpace();
-            if (AnimatorUi.IconButton("Toolbar Plus", "同じ経路のトランジションを追加", 28f))
+            if (AnimatorUi.IconButton(SamirinUi.Icons.Add, "同じ経路のトランジションを追加", 28f))
                 TryAddParallelTransition(rows, isOutgoingBucket);
             EditorGUILayout.EndHorizontal();
         }
@@ -68,7 +69,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         private void DrawEdgeRow(Rect rect, TransitionRow item, int index, FocusedListBucket bucket, bool isOutgoingBucket)
         {
-            if (_selectionBucket == bucket && _selectedRowIndices.Contains(index))
+            if (IsTransitionRowHighlighted(bucket, index))
                 EditorGUI.DrawRect(rect, new Color(0.25f, 0.45f, 0.85f, 0.18f));
 
             ResolveEndpoints(item.group, item.transition,
@@ -128,8 +129,13 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             if (e.type == EventType.ContextClick && rect.Contains(e.mousePosition))
             {
+                // コンテキストメニューは今の選択が必要なので即時適用（通常クリックは Layout 遅延）
+                _pendingTransitionSelectionActive = false;
                 if (!(_selectionBucket == bucket && _selectedRowIndices.Contains(index)))
-                    HandleTransitionRowClicked(bucket, index, isOutgoingBucket, false);
+                {
+                    SetRowSelection(bucket, new[] { index }, isOutgoingBucket);
+                    _lastConditionBufferSignature = "";
+                }
                 ShowTransitionContextMenu(item, srcObj, dstObj);
                 e.Use();
             }
@@ -173,14 +179,19 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         }
 
         /// <summary>
-        /// 一覧の行クリック。テキスト入力中に別トランジションへ移る場合は、今のフィールドを描いて確定してから選択する。
+        /// 一覧の行クリック。選択は常に次の Layout で適用する。
+        /// MouseDown は Layout と Repaint の間に来るため、ここで即時に選ぶと
+        /// 条件パネルのコントロール数が Layout/Repaint で食い違い、遷移条件を編集できなくなる。
         /// </summary>
         private void HandleTransitionRowClicked(FocusedListBucket bucket, int index, bool isOutgoingBucket, bool addToSelection)
         {
             var nextIndices = new HashSet<int>();
             if (addToSelection)
             {
-                if (_selectionBucket == bucket)
+                // 遅延中の選択があればそれを基準にする（連続 Ctrl クリック）
+                if (_pendingTransitionSelectionActive && _pendingSelectionBucket == bucket)
+                    nextIndices.UnionWith(_pendingSelectedRowIndices);
+                else if (_selectionBucket == bucket)
                     nextIndices.UnionWith(_selectedRowIndices);
 
                 if (!nextIndices.Add(index))
@@ -191,22 +202,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 nextIndices.Add(index);
             }
 
-            var currentSig = BuildSelectionSignature(GetTransitionRowsForSettingsPanel());
-            var nextSig = BuildSelectionSignature(GetRowsAt(bucket, nextIndices));
-            if (EditorGUIUtility.editingTextField && currentSig != nextSig)
-            {
-                _pendingTransitionSelectionActive = true;
-                _pendingSelectionBucket = bucket;
-                _pendingSelectionIsOutgoing = isOutgoingBucket;
-                _pendingSelectedRowIndices.Clear();
-                _pendingSelectedRowIndices.AddRange(nextIndices.OrderBy(i => i));
-                return;
-            }
+            _pendingTransitionSelectionActive = true;
+            _pendingSelectionBucket = bucket;
+            _pendingSelectionIsOutgoing = isOutgoingBucket;
+            _pendingSelectedRowIndices.Clear();
+            _pendingSelectedRowIndices.AddRange(nextIndices.OrderBy(i => i));
+        }
 
-            SetRowSelection(bucket, nextIndices, isOutgoingBucket);
-
-            if (currentSig != nextSig)
-                _lastConditionBufferSignature = "";
+        private bool IsTransitionRowHighlighted(FocusedListBucket bucket, int index)
+        {
+            if (_pendingTransitionSelectionActive && _pendingSelectionBucket == bucket)
+                return _pendingSelectedRowIndices.Contains(index);
+            return _selectionBucket == bucket && _selectedRowIndices.Contains(index);
         }
 
         /// <summary>行選択を差し替え、もう一方の一覧の ReorderableList 側の選択を外す。</summary>
@@ -421,12 +428,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             _cachedBetweenIcon ??= EditorGUIUtility.IconContent("d_preAudioPlayOn");
 
         private static GUIContent CopyIcon =>
-            _cachedCopyIcon ??= EditorGUIUtility.IconContent("Grid.PickingTool", "コピー");
+            _cachedCopyIcon ??= SamirinUi.Icon(SamirinUi.Icons.Copy, "コピー");
 
         private static GUIContent PasteOverwriteIcon =>
-            _cachedPasteOwIcon ??= EditorGUIUtility.IconContent("Grid.FillTool", "ペースト");
+            _cachedPasteOwIcon ??= SamirinUi.Icon(SamirinUi.Icons.Paste, "ペースト");
 
         private static GUIContent DeleteIcon =>
-            _cachedDeleteIcon ??= EditorGUIUtility.IconContent("winbtn_win_close", "削除");
+            _cachedDeleteIcon ??= SamirinUi.Icon(SamirinUi.Icons.Delete, "削除");
     }
 }

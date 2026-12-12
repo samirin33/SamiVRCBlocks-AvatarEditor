@@ -201,7 +201,7 @@ namespace SamiVRCBlocksAvatar.Editor
                     EditorGUILayout.LabelField("出力先（Package Exporter と共有）");
                     EditorGUILayout.BeginHorizontal();
                     _outputDirectory = EditorGUILayout.TextField("出力ディレクトリ", _outputDirectory ?? "", GUILayout.ExpandWidth(true));
-                    if (SamirinUi.IconButton(SamirinUi.Icons.Folder, "参照", 28f))
+                    if (SamirinUi.IconButton(SamirinUi.Icons.Open, "参照", 28f))
                     {
                         var selected = EditorUtility.OpenFolderPanel("出力先を選択", _outputDirectory, "");
                         if (!string.IsNullOrEmpty(selected))

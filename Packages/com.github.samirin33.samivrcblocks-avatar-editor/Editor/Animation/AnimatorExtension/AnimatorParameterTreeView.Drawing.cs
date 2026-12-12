@@ -13,16 +13,11 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         /// <summary>コントローラー内で未使用のパラメーター名の文字色（薄い黄色）。</summary>
         private static readonly Color UnusedParamTextColor = new Color(1f, 0.95f, 0.75f);
 
-        private const float GradientBrightness = 0.35f;
-        private const float GradientWidthRatio = 0.6f;
-        private const float GradientSaturation = 0.5f;
-
         private static GUIStyle _countStyle;
         private static GUIStyle _nameStyle;
         private static GUIStyle _unusedNameStyle;
         private static GUIStyle _triggerStyle;
         private static GUIContent _folderIcon;
-        private static Texture2D _gradientTexture;
 
         private string _colorKeyPrefixParam;
         private string _colorKeyPrefixFolder;
@@ -44,10 +39,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var hasColor = TryGetEffectiveColor(node.Path, node.IsFolder, out var rowColor);
             if (e.type == EventType.Repaint)
             {
-                // 下から ゼブラ → 色グラデーション → 選択（半透明で下の色を残す） → 左端のラベル
+                // 下から ゼブラ → 型色（右から） → ラベル色（左から） → 選択（半透明で下の色を残す） → 左端のラベル
                 DrawZebra(row, index);
+                if (!node.IsFolder && node.Parameter != null)
+                    DrawParameterTypeGradient(row, node.Parameter.type);
                 if (hasColor)
-                    DrawColorGradient(row, rowColor);
+                    DrawRowColorGradient(row, rowColor, fromRight: false);
                 if (selected)
                     EditorGUI.DrawRect(row, hasFocus ? new Color(0.17f, 0.36f, 0.53f, 0.8f) : new Color(0.3f, 0.3f, 0.3f, 0.8f));
                 if (hasColor)
@@ -340,37 +337,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     AnimatorPersonalSettings.RenameColorKey(oldKey, newKey);
                 AnimatorPersonalSettings.RenameColorKeysWithPrefix(oldKey + "/", newKey + "/");
             }
-        }
-
-        private static Texture2D GradientTexture
-        {
-            get
-            {
-                if (_gradientTexture != null)
-                    return _gradientTexture;
-                const int width = 64;
-                _gradientTexture = new Texture2D(width, 1, TextureFormat.RGBA32, false)
-                {
-                    hideFlags = HideFlags.HideAndDontSave,
-                    wrapMode = TextureWrapMode.Clamp,
-                    filterMode = FilterMode.Bilinear
-                };
-                for (var x = 0; x < width; x++)
-                    _gradientTexture.SetPixel(x, 0, new Color(1f, 1f, 1f, 1f - x / (width - 1f)));
-                _gradientTexture.Apply();
-                return _gradientTexture;
-            }
-        }
-
-        /// <summary>ラベル色の彩度を 50%・明るさを 35% にした色で、行の左端から 60% の位置へ向かって透明になるグラデーションを描く。</summary>
-        private static void DrawColorGradient(Rect row, Color color)
-        {
-            Color.RGBToHSV(color, out var h, out var s, out var v);
-            var tone = Color.HSVToRGB(h, s * GradientSaturation, v * GradientBrightness);
-            var prev = GUI.color;
-            GUI.color = new Color(tone.r, tone.g, tone.b, 1f);
-            GUI.DrawTexture(new Rect(row.x, row.y, row.width * GradientWidthRatio, row.height), GradientTexture, ScaleMode.StretchToFill, true);
-            GUI.color = prev;
         }
 
         private static void EnsureStyles()

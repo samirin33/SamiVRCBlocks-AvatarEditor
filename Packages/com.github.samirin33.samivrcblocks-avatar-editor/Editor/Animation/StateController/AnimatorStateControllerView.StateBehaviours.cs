@@ -75,7 +75,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     selectedStates.Count > 1 ? $"Behaviour ({selectedStates.Count} ステート選択中)" : "Behaviour",
                     EditorStyles.label);
                 GUILayout.FlexibleSpace();
-                if (AnimatorUi.IconButton("Toolbar Plus", "Behaviour を追加"))
+                if (AnimatorUi.IconButton(SamirinUi.Icons.Add, "Behaviour を追加"))
                     ShowAddBehaviourMenu(selectedStates);
 
                 var copiedType = Type.GetType(AnimatorBehivaourCopy.GetCopiedTypeName() ?? "", false);
@@ -84,7 +84,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                                     typeof(StateMachineBehaviour).IsAssignableFrom(copiedType);
                 using (new EditorGUI.DisabledScope(!canPasteAsNew))
                 {
-                    if (AnimatorUi.IconButton("Clipboard", "コピーした Behaviour を新規追加としてペースト") && canPasteAsNew)
+                    if (AnimatorUi.IconButton(SamirinUi.Icons.Paste, "コピーした Behaviour を新規追加としてペースト") && canPasteAsNew)
                     {
                         Undo.RegisterCompleteObjectUndo(controllers, "Paste StateMachineBehaviour As New");
                         foreach (var st in allStates)
@@ -104,6 +104,11 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             CleanupBehaviourEditors(Enumerable.Range(0, maxBehaviourCount).SelectMany(i => GetBehavioursAt(allStates, i)));
 
+            var dragControlId = GUIUtility.GetControlID("StateBehaviourReorder".GetHashCode(), FocusType.Passive);
+            // MouseDrag 中も直前の Repaint で取った矩形を使うため、クリアは Repaint 時だけ。
+            if (Event.current.type == EventType.Repaint)
+                _behaviourBlockRects.Clear();
+
             for (var i = 0; i < maxBehaviourCount; i++)
             {
                 var existing = GetBehavioursAt(allStates, i);
@@ -114,9 +119,10 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                                existing.All(b => b.GetType() == representative.GetType());
 
                 AnimatorUi.BeginSection();
-                if (DrawBehaviourHeader(selectedStates, controllers, existing, i, sameType))
+                if (DrawBehaviourHeader(selectedStates, controllers, existing, i, sameType, dragControlId))
                 {
                     EditorGUILayout.EndVertical();
+                    ClearBehaviourDrag();
                     EndSectionWithSpace();
                     return;
                 }
@@ -127,7 +133,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     DrawBehaviourInspector(existing, controllers);
 
                 EditorGUILayout.EndVertical();
+
+                if (Event.current.type == EventType.Repaint)
+                {
+                    var blockRect = GUILayoutUtility.GetLastRect();
+                    _behaviourBlockRects.Add(blockRect);
+                    if (_behaviourDragFrom == i)
+                        EditorGUI.DrawRect(blockRect, new Color(0.25f, 0.45f, 0.85f, 0.12f));
+                }
             }
+
+            HandleBehaviourDragEvents(selectedStates, dragControlId, maxBehaviourCount);
+            DrawBehaviourDragInsertLine();
 
             EndSectionWithSpace();
         }
@@ -138,24 +155,19 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             AnimatorController[] controllers,
             List<StateMachineBehaviour> existing,
             int rowIndex,
-            bool sameType)
+            bool sameType,
+            int dragControlId)
         {
             var representative = existing[0];
             using (new EditorGUILayout.HorizontalScope())
             {
+                DrawBehaviourDragHandle(rowIndex, dragControlId);
+
                 var typeLabel = sameType ? representative.GetType().Name : "Mixed / Missing";
                 EditorGUILayout.LabelField($"{rowIndex + 1}. {typeLabel}", EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
 
-                if (AnimatorUi.IconButton("d__Menu", "並べ替え"))
-                {
-                    var menu = new GenericMenu();
-                    AddMoveItem(menu, "上へ", -1);
-                    AddMoveItem(menu, "下へ", 1);
-                    menu.ShowAsContext();
-                }
-
-                if (AnimatorUi.IconButton("TreeEditor.Duplicate", "値をコピー"))
+                if (AnimatorUi.IconButton(SamirinUi.Icons.Copy, "値をコピー"))
                     AnimatorBehivaourCopy.Copy(representative);
 
                 var canPasteValues = AnimatorBehivaourCopy.HasCopiedBehaviour &&
@@ -163,7 +175,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                                      AnimatorBehivaourCopy.IsCopiedTypeMatch(representative.GetType());
                 using (new EditorGUI.DisabledScope(!canPasteValues))
                 {
-                    if (AnimatorUi.IconButton("Clipboard", "値をペースト") && canPasteValues)
+                    if (AnimatorUi.IconButton(SamirinUi.Icons.Paste, "値をペースト") && canPasteValues)
                     {
                         Undo.RegisterCompleteObjectUndo(existing.ToArray(), "Paste StateMachineBehaviour Values");
                         foreach (var b in existing)
@@ -174,7 +186,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     }
                 }
 
-                if (AnimatorUi.IconButton("TreeEditor.Trash", "削除"))
+                if (AnimatorUi.IconButton(SamirinUi.Icons.Delete, "削除"))
                 {
                     RemoveStateBehaviourAt(selectedStates, rowIndex);
                     return true;
@@ -182,14 +194,104 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             return false;
+        }
 
-            void AddMoveItem(GenericMenu menu, string label, int direction)
+        private void DrawBehaviourDragHandle(int rowIndex, int dragControlId)
+        {
+            var handleRect = GUILayoutUtility.GetRect(18f, EditorGUIUtility.singleLineHeight, GUILayout.Width(18f));
+            EditorGUIUtility.AddCursorRect(handleRect, MouseCursor.MoveArrow);
+            GUI.Label(handleRect, SamirinUi.Icon("d_ReorderableList_DragHandle", "ドラッグして並べ替え", "≡"));
+
+            var e = Event.current;
+            if (e.type != EventType.MouseDown || e.button != 0 || !handleRect.Contains(e.mousePosition))
+                return;
+
+            GUIUtility.hotControl = dragControlId;
+            _behaviourDragFrom = rowIndex;
+            _behaviourDragInsert = rowIndex;
+            e.Use();
+            Repaint();
+        }
+
+        private void HandleBehaviourDragEvents(
+            List<(AnimatorState state, AnimatorController controller)> selectedStates,
+            int dragControlId,
+            int behaviourCount)
+        {
+            if (_behaviourDragFrom < 0 && GUIUtility.hotControl != dragControlId)
+                return;
+
+            var e = Event.current;
+            if (GUIUtility.hotControl != dragControlId)
             {
-                if (CanMoveStateBehaviour(selectedStates, rowIndex, direction))
-                    menu.AddItem(new GUIContent(label), false, () => MoveStateBehaviourAt(selectedStates, rowIndex, direction));
-                else
-                    menu.AddDisabledItem(new GUIContent(label));
+                ClearBehaviourDrag();
+                return;
             }
+
+            switch (e.type)
+            {
+                case EventType.MouseDrag:
+                    _behaviourDragInsert = ComputeBehaviourInsertIndex(e.mousePosition.y, behaviourCount);
+                    e.Use();
+                    Repaint();
+                    break;
+                case EventType.MouseUp:
+                    var from = _behaviourDragFrom;
+                    var insert = _behaviourDragInsert;
+                    GUIUtility.hotControl = 0;
+                    ClearBehaviourDrag();
+                    e.Use();
+                    if (from >= 0)
+                    {
+                        var to = insert > from ? insert - 1 : insert;
+                        MoveStateBehaviourTo(selectedStates, from, to);
+                    }
+
+                    Repaint();
+                    break;
+                case EventType.KeyDown when e.keyCode == KeyCode.Escape:
+                    GUIUtility.hotControl = 0;
+                    ClearBehaviourDrag();
+                    e.Use();
+                    Repaint();
+                    break;
+            }
+        }
+
+        private int ComputeBehaviourInsertIndex(float mouseY, int behaviourCount)
+        {
+            if (_behaviourBlockRects.Count == 0)
+                return Mathf.Clamp(_behaviourDragFrom, 0, behaviourCount);
+
+            for (var i = 0; i < _behaviourBlockRects.Count; i++)
+            {
+                var r = _behaviourBlockRects[i];
+                if (mouseY < r.y + r.height * 0.5f)
+                    return i;
+            }
+
+            return _behaviourBlockRects.Count;
+        }
+
+        private void DrawBehaviourDragInsertLine()
+        {
+            if (_behaviourDragFrom < 0 ||
+                Event.current.type != EventType.Repaint ||
+                _behaviourBlockRects.Count == 0)
+                return;
+
+            var insert = Mathf.Clamp(_behaviourDragInsert, 0, _behaviourBlockRects.Count);
+            var guide = _behaviourBlockRects[0];
+            var y = insert < _behaviourBlockRects.Count
+                ? _behaviourBlockRects[insert].y
+                : _behaviourBlockRects[_behaviourBlockRects.Count - 1].yMax;
+            EditorGUI.DrawRect(new Rect(guide.x, y - 1f, guide.width, 2f), new Color(0.25f, 0.55f, 1f, 0.95f));
+        }
+
+        private void ClearBehaviourDrag()
+        {
+            _behaviourDragFrom = -1;
+            _behaviourDragInsert = -1;
         }
 
         /// <summary>複数選択時は代表 1 件のカスタム Inspector を表示し、変更後に同 index の他の Behaviour へ値を同期する。</summary>
@@ -282,40 +384,40 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             AfterBehaviourStructureChanged(controllers);
         }
 
-        private static bool CanMoveStateBehaviour(
+        private static bool CanMoveStateBehaviourTo(
             List<(AnimatorState state, AnimatorController controller)> selectedStates,
-            int index,
-            int direction)
+            int fromIndex,
+            int toIndex)
         {
-            if (selectedStates == null || selectedStates.Count == 0 || direction == 0)
+            if (selectedStates == null || selectedStates.Count == 0 || fromIndex == toIndex)
+                return false;
+            if (fromIndex < 0 || toIndex < 0)
                 return false;
 
-            var targetIndex = index + direction;
             foreach (var (state, _) in selectedStates)
             {
                 if (state == null)
                     continue;
                 var length = BehavioursOf(state).Length;
-                if (index < 0 || index >= length || targetIndex < 0 || targetIndex >= length)
+                if (fromIndex >= length || toIndex >= length)
                     return false;
             }
 
             return true;
         }
 
-        private void MoveStateBehaviourAt(
+        private void MoveStateBehaviourTo(
             List<(AnimatorState state, AnimatorController controller)> selectedStates,
-            int index,
-            int direction)
+            int fromIndex,
+            int toIndex)
         {
-            if (!CanMoveStateBehaviour(selectedStates, index, direction))
+            if (!CanMoveStateBehaviourTo(selectedStates, fromIndex, toIndex))
                 return;
 
             var controllers = DistinctControllers(selectedStates);
             if (controllers.Length == 0)
                 return;
 
-            var targetIndex = index + direction;
             Undo.RegisterCompleteObjectUndo(controllers, "Reorder StateMachineBehaviour");
 
             foreach (var (state, _) in selectedStates)
@@ -323,11 +425,14 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 if (state == null)
                     continue;
                 var arr = BehavioursOf(state);
-                if (index < 0 || index >= arr.Length || targetIndex < 0 || targetIndex >= arr.Length)
+                if (fromIndex < 0 || fromIndex >= arr.Length || toIndex < 0 || toIndex >= arr.Length)
                     continue;
 
-                (arr[index], arr[targetIndex]) = (arr[targetIndex], arr[index]);
-                state.behaviours = arr;
+                var list = arr.ToList();
+                var item = list[fromIndex];
+                list.RemoveAt(fromIndex);
+                list.Insert(toIndex, item);
+                state.behaviours = list.ToArray();
             }
 
             AfterBehaviourStructureChanged(controllers);

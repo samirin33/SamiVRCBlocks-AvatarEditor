@@ -15,6 +15,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     /// <summary>
     /// Play モードで NDMF / MA Merge Animator により統合された先の AnimatorController へ、
     /// エディタで開いていたレイヤー・階層・BlendTree 表示と入れ子カードの展開状態を復元する。
+    /// Play 終了後も、元のアセット側へ同じ表示位置を復元する。
     /// Av3Emulator の「Animator to Debug」（FX など）とも整合するよう、プレイアブル種別を優先して選ぶ。
     /// </summary>
     [InitializeOnLoad]
@@ -22,6 +23,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     {
         private const string SnapshotSessionKey = "SamiVRCBlocks.AnimatorPlayMode.NavSnapshot";
         private const int MaxRestoreAttempts = 12;
+        private static bool _restoreForEditMode;
         private const string MergeAnimatorTypeName = "nadena.dev.modular_avatar.core.ModularAvatarMergeAnimator";
         private static readonly Type LyumaRuntimeType = AccessTools.TypeByName("Lyuma.Av3Emulator.Runtime.LyumaAv3Runtime");
         private static readonly Type LyumaEmulatorType = AccessTools.TypeByName("Lyuma.Av3Emulator.Runtime.LyumaAv3Emulator");
@@ -32,6 +34,19 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             public string sourceControllerGuid = "";
             public string sourceControllerName = "";
+            /// <summary>
+            /// Play 開始直前に開いていたアセット（MA Merge Animator の統合元など）。
+            /// Play 中の統合先 FX で上書きせず、Edit 復帰時は必ずこちらを開く。
+            /// </summary>
+            public string editControllerGuid = "";
+            public string editControllerName = "";
+            public string editLayerName = "";
+            public int editLayerIndex;
+            public string[] editSmPath = Array.Empty<string>();
+            public string editStateName = "";
+            public string[] editBlendTreePath = Array.Empty<string>();
+            public string[] editCollapsedRelPaths = Array.Empty<string>();
+            public bool editViewingBlendTree;
             /// <summary>VRC のプレイアブル種別（Base / FX / Gesture など）。FX の「Base Layer」と Base プレイアブルの取り違え防止用。</summary>
             public string playableLayerType = "";
             public string layerName = "";
@@ -58,8 +73,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     CaptureSnapshot();
                     break;
                 case PlayModeStateChange.EnteredPlayMode:
+                    _restoreForEditMode = false;
                     _restoreAttempts = 0;
                     // NDMF Apply-on-Play / Animator 再生成の直後に遅延して復元する
+                    EditorApplication.delayCall += TryRestoreScheduled;
+                    break;
+                case PlayModeStateChange.ExitingPlayMode:
+                    // Play 中に辿った階層をスナップショットへ反映（元アセット GUID は維持）
+                    RefreshSnapshotNavigationFromCurrentView();
+                    break;
+                case PlayModeStateChange.EnteredEditMode:
+                    _restoreForEditMode = true;
+                    _restoreAttempts = 0;
                     EditorApplication.delayCall += TryRestoreScheduled;
                     break;
             }
@@ -67,9 +92,17 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         private static void TryRestoreScheduled()
         {
-            if (!EditorApplication.isPlaying)
+            if (_restoreForEditMode)
+            {
+                if (EditorApplication.isPlaying)
+                    return;
+            }
+            else if (!EditorApplication.isPlaying)
+            {
                 return;
-            if (TryRestoreFromSnapshot())
+            }
+
+            if (TryRestoreFromSnapshot(_restoreForEditMode))
                 return;
             if (++_restoreAttempts >= MaxRestoreAttempts)
                 return;
@@ -113,19 +146,113 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (viewingBt && blendTreeNames.Count == 0)
                 blendTreeNames.Add(rootBt.name);
 
+            var guid = GetAssetGuid(controller) ?? "";
+            var collapsed = viewingBt
+                ? AnimatorBlendTreeColumnView.CollectCollapsedRelativePaths(rootBt).ToArray()
+                : Array.Empty<string>();
+            var smPath = smNames.ToArray();
+            var blendTreePath = blendTreeNames.ToArray();
             var snap = new Snapshot
             {
-                sourceControllerGuid = GetAssetGuid(controller) ?? "",
+                sourceControllerGuid = guid,
                 sourceControllerName = controller.name,
+                // Edit 復帰専用（Play 中の統合先で上書きしない）
+                editControllerGuid = guid,
+                editControllerName = controller.name,
+                editLayerName = layerName ?? "",
+                editLayerIndex = layerIndex,
+                editSmPath = smPath,
+                editStateName = stateName,
+                editBlendTreePath = blendTreePath,
+                editCollapsedRelPaths = collapsed,
+                editViewingBlendTree = viewingBt,
                 playableLayerType = ResolvePlayableLayerType(controller) ?? "",
                 layerName = layerName ?? "",
                 layerIndex = layerIndex,
-                smPath = smNames.ToArray(),
+                smPath = smPath,
                 stateName = stateName,
-                blendTreePath = blendTreeNames.ToArray(),
-                collapsedRelPaths = viewingBt ? AnimatorBlendTreeColumnView.CollectCollapsedRelativePaths(rootBt).ToArray() : Array.Empty<string>(),
+                blendTreePath = blendTreePath,
+                collapsedRelPaths = collapsed,
                 viewingBlendTree = viewingBt
             };
+            SessionState.SetString(SnapshotSessionKey, EditorJsonUtility.ToJson(snap));
+        }
+
+        /// <summary>
+        /// Play 終了直前の表示位置で Play 用ナビだけ更新する。
+        /// edit*（統合前アセット）と source* は触らない — 統合後 FX の GUID で Edit 復帰先が化けるのを防ぐ。
+        /// </summary>
+        private static void RefreshSnapshotNavigationFromCurrentView()
+        {
+            var json = SessionState.GetString(SnapshotSessionKey, "");
+            if (string.IsNullOrEmpty(json))
+                return;
+
+            var snap = new Snapshot();
+            try
+            {
+                EditorJsonUtility.FromJsonOverwrite(json, snap);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            var controller = AnimatorGraphAccess.ActiveController;
+            if (controller == null)
+                return;
+
+            // 開いているのが Edit 開始時と同じアセットのときだけナビを同期（統合先では層名が変わるため）
+            var guid = GetAssetGuid(controller);
+            if (string.IsNullOrEmpty(guid) || guid != snap.editControllerGuid)
+                return;
+
+            var smNames = new List<string>();
+            var stateName = "";
+            var blendTreeNames = new List<string>();
+            foreach (var target in AnimatorGraphAccess.GetBreadCrumbTargets())
+            {
+                switch (target)
+                {
+                    case AnimatorStateMachine sm:
+                        smNames.Add(sm.name);
+                        break;
+                    case AnimatorState state:
+                        stateName = state.name;
+                        break;
+                    case BlendTree bt:
+                        blendTreeNames.Add(bt.name);
+                        break;
+                }
+            }
+
+            var layerIndex = AnimatorGraphAccess.SelectedLayerIndex;
+            var layers = controller.layers;
+            var layerName = layerIndex >= 0 && layerIndex < layers.Length ? layers[layerIndex].name : "";
+            var rootBt = AnimatorGraphAccess.CurrentBlendTreeRoot;
+            var viewingBt = rootBt != null;
+            if (viewingBt && blendTreeNames.Count == 0)
+                blendTreeNames.Add(rootBt.name);
+
+            snap.layerName = layerName ?? "";
+            snap.layerIndex = layerIndex;
+            snap.smPath = smNames.ToArray();
+            snap.stateName = stateName;
+            snap.blendTreePath = blendTreeNames.ToArray();
+            snap.collapsedRelPaths = viewingBt
+                ? AnimatorBlendTreeColumnView.CollectCollapsedRelativePaths(rootBt).ToArray()
+                : Array.Empty<string>();
+            snap.viewingBlendTree = viewingBt;
+
+            // 同一アセットを開いたまま Play した場合のみ Edit 側ナビも更新
+            snap.editLayerName = snap.layerName;
+            snap.editLayerIndex = snap.layerIndex;
+            snap.editSmPath = snap.smPath;
+            snap.editStateName = snap.stateName;
+            snap.editBlendTreePath = snap.blendTreePath;
+            snap.editCollapsedRelPaths = snap.collapsedRelPaths;
+            snap.editViewingBlendTree = snap.viewingBlendTree;
+
             SessionState.SetString(SnapshotSessionKey, EditorJsonUtility.ToJson(snap));
         }
 
@@ -192,7 +319,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             return null;
         }
 
-        private static bool TryRestoreFromSnapshot()
+        private static bool TryRestoreFromSnapshot(bool editMode)
         {
             var json = SessionState.GetString(SnapshotSessionKey, "");
             if (string.IsNullOrEmpty(json))
@@ -208,21 +335,41 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return false;
             }
 
-            if (string.IsNullOrEmpty(snap.layerName) && snap.smPath.Length == 0)
+            // Edit 復帰は統合前アセット用フィールドを使う
+            if (editMode)
+                ApplyEditSnapshotFields(snap);
+
+            if (string.IsNullOrEmpty(snap.layerName) && (snap.smPath == null || snap.smPath.Length == 0))
                 return false;
 
-            if (!TryFindPlayModeTarget(snap, out var controller, out var animator, out var layerIndex))
+            AnimatorController controller;
+            Animator animator;
+            int layerIndex;
+            if (editMode)
+            {
+                if (!TryFindEditModeTarget(snap, out controller, out layerIndex))
+                    return false;
+                animator = null;
+            }
+            else if (!TryFindPlayModeTarget(snap, out controller, out animator, out layerIndex))
+            {
                 return false;
+            }
 
             if (!AnimatorGraphAccess.TrySetAnimatorController(controller))
                 return false;
-            if (animator != null)
+            if (editMode)
+                AnimatorGraphAccess.TrySetPreviewAnimator(null);
+            else if (animator != null)
                 AnimatorGraphAccess.TrySetPreviewAnimator(animator);
             if (!AnimatorGraphAccess.TrySetSelectedLayerIndex(layerIndex))
                 return false;
 
-            // Av3 が ViewAnimatorOnlyNoParams でウィンドウを上書きしないよう、開いたプレイアブルと揃える
-            TrySyncAv3ViewAnimator(ResolvePreferredPlayableType(snap));
+            if (!editMode)
+            {
+                // Av3 が ViewAnimatorOnlyNoParams でウィンドウを上書きしないよう、開いたプレイアブルと揃える
+                TrySyncAv3ViewAnimator(ResolvePreferredPlayableType(snap));
+            }
 
             var hierarchy = ResolveStateMachineHierarchy(controller, layerIndex, snap.smPath);
             if (hierarchy == null || hierarchy.Count == 0)
@@ -267,6 +414,131 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             AnimatorGraphAccess.RepaintTool();
             return true;
+        }
+
+        /// <summary>Edit 復帰用に、Play 開始前に凍結したフィールドを復元用フィールドへ載せる。</summary>
+        private static void ApplyEditSnapshotFields(Snapshot snap)
+        {
+            if (snap == null)
+                return;
+
+            // 旧スナップショット互換: edit* が空なら source* / 通常フィールドを使う
+            if (!string.IsNullOrEmpty(snap.editControllerGuid) || !string.IsNullOrEmpty(snap.editControllerName))
+            {
+                snap.sourceControllerGuid = snap.editControllerGuid;
+                snap.sourceControllerName = snap.editControllerName;
+            }
+
+            if (!string.IsNullOrEmpty(snap.editLayerName) || (snap.editSmPath != null && snap.editSmPath.Length > 0))
+            {
+                snap.layerName = snap.editLayerName ?? "";
+                snap.layerIndex = snap.editLayerIndex;
+                snap.smPath = snap.editSmPath ?? Array.Empty<string>();
+                snap.stateName = snap.editStateName ?? "";
+                snap.blendTreePath = snap.editBlendTreePath ?? Array.Empty<string>();
+                snap.collapsedRelPaths = snap.editCollapsedRelPaths ?? Array.Empty<string>();
+                snap.viewingBlendTree = snap.editViewingBlendTree;
+            }
+        }
+
+        /// <summary>
+        /// Edit モード復帰時は Play 開始前に開いていたアセットへ戻す。
+        /// MA Merge Animator の統合元を優先し、アバター大本の FX には落とさない。
+        /// </summary>
+        private static bool TryFindEditModeTarget(Snapshot snap, out AnimatorController controller, out int layerIndex)
+        {
+            controller = null;
+            layerIndex = -1;
+
+            var guid = snap.sourceControllerGuid;
+            var name = snap.sourceControllerName;
+
+            if (!string.IsNullOrEmpty(guid))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!string.IsNullOrEmpty(path))
+                    controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+            }
+
+            // 名前フォールバックは MA Merge の統合元を Descriptor の大本 FX より先に探す
+            if (controller == null && !string.IsNullOrEmpty(name))
+                controller = FindControllerFromMergeAnimators(name) ?? FindControllerFromDescriptors(name);
+
+            if (controller == null)
+                return false;
+
+            layerIndex = FindLayerIndex(controller, snap.layerName, snap.layerIndex);
+            if (layerIndex < 0)
+                return false;
+
+            // 階層が完全一致しなくても、辿れるところまで復元する
+            if (HierarchyExists(controller, layerIndex, snap.smPath, snap.stateName))
+                return true;
+
+            if (HierarchyExists(controller, layerIndex, snap.smPath, null))
+            {
+                snap.stateName = "";
+                snap.viewingBlendTree = false;
+                return true;
+            }
+
+            if (HierarchyExists(controller, layerIndex, Array.Empty<string>(), null))
+            {
+                snap.smPath = Array.Empty<string>();
+                snap.stateName = "";
+                snap.viewingBlendTree = false;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static AnimatorController FindControllerFromMergeAnimators(string controllerName)
+        {
+            if (string.IsNullOrEmpty(controllerName))
+                return null;
+            var mergeType = FindType(MergeAnimatorTypeName);
+            if (mergeType == null)
+                return null;
+
+            foreach (var anim in Object.FindObjectsOfType<Animator>(true))
+            {
+                if (anim == null)
+                    continue;
+                var root = anim.transform.root != null ? anim.transform.root.gameObject : anim.gameObject;
+                foreach (var merge in root.GetComponentsInChildren(mergeType, true))
+                {
+                    if (merge == null)
+                        continue;
+                    var mergeController = merge.GetType().GetField("animator", InstanceFlags)?.GetValue(merge) as RuntimeAnimatorController;
+                    var c = UnwrapController(mergeController);
+                    if (c != null && c.name == controllerName)
+                        return c;
+                }
+            }
+
+            return null;
+        }
+
+        private static AnimatorController FindControllerFromDescriptors(string controllerName)
+        {
+            if (string.IsNullOrEmpty(controllerName))
+                return null;
+
+            foreach (var anim in Object.FindObjectsOfType<Animator>(true))
+            {
+                if (anim == null)
+                    continue;
+                var root = anim.transform.root != null ? anim.transform.root.gameObject : anim.gameObject;
+                foreach (var entry in AvatarAnimatorControllerCollector.GetDescriptorControllers(root))
+                {
+                    var c = UnwrapController(entry.Controller);
+                    if (c != null && c.name == controllerName)
+                        return c;
+                }
+            }
+
+            return null;
         }
 
         private static bool TryFindPlayModeTarget(Snapshot snap, out AnimatorController controller, out Animator animator, out int layerIndex)

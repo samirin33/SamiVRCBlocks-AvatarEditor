@@ -70,7 +70,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             _miniLabel = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
             _weightStyle = new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip };
             _weightStyle.normal.textColor = Color.white;
-            _blendTreeIcon = SamirinUi.Icon("BlendTree Icon", "").image;
+            _blendTreeIcon = SamirinUi.Icon(SamirinUi.Icons.BlendTree, "").image;
 
             _cardStyle = new GUIStyle("flow node 0");
             _cardOnStyle = new GUIStyle("flow node 0 on");
@@ -234,11 +234,11 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             x -= bw + 8f;
-            if (SamirinUi.IconButton(new Rect(x, by, bw, bh), null, "入れ子の BlendTree のカードをすべて閉じる", "▶"))
+            if (SamirinUi.IconButton(new Rect(x, by, bw, bh), SamirinUi.Icons.FallClose, "入れ子の BlendTree のカードをすべて閉じる", "▶"))
                 SetCollapsed(SubtreeIds(root, includeRoot: false), true);
 
             x -= bw + 2f;
-            if (SamirinUi.IconButton(new Rect(x, by, bw, bh), SamirinUi.Icons.Dropdown, "入れ子の BlendTree のカードをすべて開く", "▼"))
+            if (SamirinUi.IconButton(new Rect(x, by, bw, bh), SamirinUi.Icons.FallOpen, "入れ子の BlendTree のカードをすべて開く", "▼"))
                 ClearCollapsed();
         }
 
@@ -411,7 +411,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (SamirinUi.IconButton(new Rect(x, ry, 18f, h), SamirinUi.Icons.Add, "空の Motion を追加", "+"))
                 _pending = () => ModifyChildren(tree, "Add BlendTree Child", list => list.Add(NewChild(tree, null, list.ToArray())));
 
-            if (SamirinUi.IconButton(new Rect(x + 20f, ry, 18f, h), "BlendTree Icon", "空の BlendTree を追加", "BT"))
+            if (SamirinUi.IconButton(new Rect(x + 20f, ry, 18f, h), SamirinUi.Icons.BlendTree, "空の BlendTree を追加", "BT"))
                 _pending = () => AddEmptyBlendTree(tree);
 
             x += AddButtonsW;

@@ -30,7 +30,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 EditorGUILayout.Space(4);
                 SamirinUi.Message(
                     "Animation ウィンドウを拡張します。\n" +
-                    "・キーを複数選択して C キー → イージング表（隣接キーのハンドル接線を変更）",
+                    "・キーを複数選択して Shift+C → イージング表（隣接キーの Weighted ハンドルを変更）\n" +
+                    "・素の C は Unity 標準の接線モード切替のままです",
                     MessageType.Info);
 
                 EditorGUI.BeginChangeCheck();

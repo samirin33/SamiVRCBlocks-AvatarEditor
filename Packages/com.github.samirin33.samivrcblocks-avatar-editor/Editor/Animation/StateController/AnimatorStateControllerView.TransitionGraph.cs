@@ -133,6 +133,24 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         private void RefreshSelection()
         {
+            // 行選択はトランジション ID で保持し、一覧再構築後に戻す（条件編集中の Undo 等で消えないように）
+            var preservedBucket = _selectionBucket;
+            var preservedIds = new HashSet<int>();
+            if (_pendingTransitionSelectionActive)
+            {
+                preservedBucket = _pendingSelectionBucket;
+                foreach (var row in GetRowsAt(_pendingSelectionBucket, _pendingSelectedRowIndices))
+                {
+                    if (row.transition != null)
+                        preservedIds.Add(row.transition.GetInstanceID());
+                }
+            }
+            else
+            {
+                foreach (var t in GetSelectedTransitions())
+                    preservedIds.Add(t.GetInstanceID());
+            }
+
             _outgoing.Clear();
             _incoming.Clear();
             _reorderOutgoing = null;
@@ -223,6 +241,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             SortRowsByOwnerOrder(_incoming);
 
             ApplyDefaultRowSelectionWhenUnityHasMultipleTransitionsSelected();
+            if (preservedIds.Count > 0)
+                RestoreRowSelection(preservedBucket, preservedIds);
         }
 
         /// <summary>

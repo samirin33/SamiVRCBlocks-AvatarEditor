@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -157,7 +158,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                         CreateFolder(ResolveInsertPoint().Folder);
                     }
 
-                    var plus = EditorGUIUtility.TrIconContent("Toolbar Plus", "パラメーターを追加");
+                    var plus = SamirinUi.Icon(SamirinUi.Icons.Add, "パラメーターを追加", "+");
                     var r = GUILayoutUtility.GetRect(plus, EditorStyles.toolbarDropDown, GUILayout.Width(28f));
                     if (EditorGUI.DropdownButton(r, plus, FocusType.Passive, EditorStyles.toolbarDropDown))
                     {

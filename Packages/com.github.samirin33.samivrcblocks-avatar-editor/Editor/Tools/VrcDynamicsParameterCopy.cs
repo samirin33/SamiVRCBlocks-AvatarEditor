@@ -314,7 +314,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             EditorGUILayout.BeginHorizontal();
-            if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "すべてコピー", 28f))
+            if (SamirinUi.IconButton(SamirinUi.Icons.TextCopy, "すべてコピー", 28f))
                 CopyToClipboard(string.Join("\n", entries.Select(e => e.name)));
 
             using (new EditorGUI.DisabledScope(controller == null))
@@ -333,7 +333,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             EditorGUILayout.LabelField(type.ToString(), GUILayout.Width(48f));
             EditorGUILayout.SelectableLabel(name, EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
 
-            if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "コピー", 24f))
+            if (SamirinUi.IconButton(SamirinUi.Icons.TextCopy, "コピー", 24f))
                 CopyToClipboard(name);
 
             using (new EditorGUI.DisabledScope(controller == null || alreadyExists))

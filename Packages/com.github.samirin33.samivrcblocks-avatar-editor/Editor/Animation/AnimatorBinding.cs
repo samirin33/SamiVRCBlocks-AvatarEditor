@@ -69,7 +69,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             RunUnlessRenaming(() => TryNewTransitionDivergeFromFirst());
 
         /// <summary>Animator グラフ上の表示中心（取得不能時は選択付近）に新規ステートを作成。</summary>
-        [Shortcut(ShortcutIds.NewStateAtCursor, KeyCode.N, ShortcutModifiers.Alt)]
+        [Shortcut(ShortcutIds.NewStateAtCursor, KeyCode.N)]
         public static void ShortcutNewStateAtCursor() =>
             RunUnlessRenaming(() => TryCreateNewStateAtCursor());
 

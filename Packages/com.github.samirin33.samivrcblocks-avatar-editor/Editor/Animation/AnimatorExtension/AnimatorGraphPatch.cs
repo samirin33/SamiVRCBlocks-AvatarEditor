@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Reflection;
 using HarmonyLib;
 using Samirin33.AvatarEditor.Patching.Editor;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -297,7 +298,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             _lengthStyle = new GUIStyle(_clipNameStyle) { alignment = TextAnchor.MiddleRight };
             _loopOnIcon = FindIcon("d_preAudioLoopOff", "preAudioLoopOff", "d_RotateTool", "RotateTool");
             _loopOffIcon = FindIcon("d_PlayButton", "PlayButton", "d_Animation.Play", "Animation.Play");
-            _blendTreeIcon = FindIcon("d_BlendTree Icon", "BlendTree Icon", "d_TreeEditor.Distribution");
+            _blendTreeIcon = SamirinUi.Icon(SamirinUi.Icons.BlendTree, "").image
+                ?? FindIcon("d_BlendTree Icon", "BlendTree Icon", "d_TreeEditor.Distribution");
         }
 
         private static Texture FindIcon(params string[] names)

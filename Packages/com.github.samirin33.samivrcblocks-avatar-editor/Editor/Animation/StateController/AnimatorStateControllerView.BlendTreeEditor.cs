@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditorInternal;
@@ -133,20 +134,20 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             {
                 EditorGUILayout.LabelField(new GUIContent("BlendTree", isEmbedded ? null : AssetDatabase.GetCachedIcon(assetPath)), EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                if (AnimatorUi.IconButton("TreeEditor.Duplicate", "複製コピー（独立した複製として貼り付け）"))
+                if (AnimatorUi.IconButton(SamirinUi.Icons.Copy, "複製コピー（独立した複製として貼り付け）"))
                     BtEditor_CopyBlendTree(bt, BtCopyMode.Clone);
-                if (AnimatorUi.IconButton("Linked", "リンクコピー（同じ BlendTree を参照として貼り付け）"))
+                if (AnimatorUi.IconButton(SamirinUi.Icons.LinkCopy, "リンクコピー（同じ BlendTree を参照として貼り付け）"))
                     BtEditor_CopyBlendTree(bt, BtCopyMode.Link);
                 using (new EditorGUI.DisabledScope(!_btClipboard.HasData))
                 {
-                    if (AnimatorUi.IconButton("Clipboard", "ペースト"))
+                    if (AnimatorUi.IconButton(SamirinUi.Icons.Paste, "ペースト"))
                         BtEditor_PasteUnified(bt, controller, assetPath);
                 }
 
                 GUILayout.Space(8f);
                 if (isEmbedded)
                 {
-                    if (AnimatorUi.IconButton("d_SaveAs", "アセットファイルに抽出"))
+                    if (AnimatorUi.IconButton(SamirinUi.Icons.Save, "アセットファイルに抽出"))
                         BtEditor_ExtractToAsset(bt, controller);
                     return;
                 }
@@ -156,7 +157,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     var hasParentInAsset = BtEditor_TryFindAssetParentBlendTreeInSameAsset(bt, out var parentInAsset);
                     using (new EditorGUI.DisabledScope(!hasParentInAsset))
                     {
-                        if (AnimatorUi.IconButton("d_SaveAs", "自身をアセット化"))
+                        if (AnimatorUi.IconButton(SamirinUi.Icons.Save, "自身をアセット化"))
                             BtEditor_ExtractEmbeddedToExternalAsset(bt, parentInAsset);
                     }
                     return;
@@ -166,14 +167,14 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 {
                     using (new EditorGUI.DisabledScope(!BtEditor_TryFindAnyAssetParentBlendTreeCached(bt, out _)))
                     {
-                        if (AnimatorUi.IconButton("BlendTree Icon", "親の BlendTree アセットに内包"))
+                        if (AnimatorUi.IconButton(SamirinUi.Icons.BlendTree, "親の BlendTree アセットに内包"))
                             BtEditor_EmbedIntoParentBlendTreeAsset(bt);
                     }
                 }
 
                 using (new EditorGUI.DisabledScope(AnimatorGraphAccess.EditingController == null))
                 {
-                    if (AnimatorUi.IconButton("AnimatorController Icon", "Animator ウィンドウで編集中のコントローラに内包"))
+                    if (AnimatorUi.IconButton(SamirinUi.Icons.AnimatorController, "Animator ウィンドウで編集中のコントローラに内包"))
                         BtEditor_EmbedIntoController(bt);
                 }
             }

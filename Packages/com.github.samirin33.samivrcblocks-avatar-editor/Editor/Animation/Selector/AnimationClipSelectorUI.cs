@@ -19,12 +19,15 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             AnimationWindowDropdown,
         }
 
+        private const string SearchControlName = "AnimationClipSelector.Search";
+
         private string _searchFilter = "";
         private readonly Dictionary<string, bool> _layerFoldoutState = new Dictionary<string, bool>();
         private Dictionary<int, ConflictEntry[]> _pathConflictCache = new Dictionary<int, ConflictEntry[]>();
         private string _pathConflictCacheControllerPath;
         private bool _pathConflictCachePending;
         private bool _pendingSliderSave;
+        private bool _focusSearchRequested;
         private AnimationClipSelectorSettings _settings;
 
         private Action<AnimationClip> _onClipChosen;
@@ -95,6 +98,9 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             _pathConflictCache.Clear();
             _pathConflictCachePending = false;
         }
+
+        /// <summary>次回描画で検索欄へキーボードフォーカスを移す。</summary>
+        public void RequestSearchFocus() => _focusSearchRequested = true;
 
         /// <summary>一覧本体を描画する。専用ウィンドウ・ポップアップ双方から呼ぶ。</summary>
         public void Draw(Rect hostRect, bool drawBlueBackground)
@@ -253,17 +259,24 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
                 AnimationClipSelectorStateManager.RequestSave();
             }
 
-            if (GUILayout.Button(AnimationClipSelector.IconContent("d_IN_foldout_act", "−", "すべて折りたたむ"), GUILayout.Width(30), GUILayout.Height(20)))
+            if (GUILayout.Button(SamirinUi.Icon(SamirinUi.Icons.FallClose, "すべて折りたたむ", "−"), GUILayout.Width(30), GUILayout.Height(20)))
                 SetAllFoldouts(false);
 
-            if (GUILayout.Button(AnimationClipSelector.IconContent("d_IN_foldout_act_on", "＋", "すべて開く"), GUILayout.Width(30), GUILayout.Height(20)))
+            if (GUILayout.Button(SamirinUi.Icon(SamirinUi.Icons.FallOpen, "すべて開く", "＋"), GUILayout.Width(30), GUILayout.Height(20)))
                 SetAllFoldouts(true);
 
-            if (GUILayout.Button(AnimationClipSelector.IconContent("Refresh", "↻", "リストを再読み込み"), GUILayout.Width(30), GUILayout.Height(20)))
+            if (GUILayout.Button(SamirinUi.Icon(SamirinUi.Icons.Refresh, "リストを再読み込み", "↻"), GUILayout.Width(30), GUILayout.Height(20)))
                 Reload(animator, controllerPath);
 
             EditorGUILayout.LabelField("検索", GUILayout.Width(28));
+            GUI.SetNextControlName(SearchControlName);
             _searchFilter = EditorGUILayout.TextField(_searchFilter);
+            if (_focusSearchRequested)
+            {
+                EditorGUI.FocusTextInControl(SearchControlName);
+                if (Event.current.type == EventType.Repaint)
+                    _focusSearchRequested = false;
+            }
             if (GUILayout.Button(AnimationClipSelector.IconContent("winbtn_win_close", "×", "検索をクリア"), GUILayout.Width(22), GUILayout.Height(18)))
                 _searchFilter = "";
 

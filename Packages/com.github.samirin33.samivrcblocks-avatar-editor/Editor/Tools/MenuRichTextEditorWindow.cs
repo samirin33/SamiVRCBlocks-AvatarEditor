@@ -918,7 +918,7 @@ namespace SamiVRCBlocksAvatar.Editor
             EditorGUILayout.BeginHorizontal();
             var plain = MenuRichTextUtility.StripTags(_text);
             EditorGUILayout.LabelField($"文字数 {(_text ?? "").Length}（表示 {plain.Length}）", EditorStyles.miniLabel);
-            if (SamirinUi.IconButton(SamirinUi.Icons.Copy, "コピー", 24f))
+            if (SamirinUi.IconButton(SamirinUi.Icons.TextCopy, "コピー", 24f))
             {
                 EditorGUIUtility.systemCopyBuffer = _text ?? "";
                 SetStatus("ソースをコピーしました。", MessageType.Info);

@@ -180,6 +180,8 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             return false;
         }
 
+        private const float WeightMin = 0.0001f;
+
         private static bool ApplySegmentHandles(
             AnimationCurve curve,
             int i0,
@@ -194,40 +196,66 @@ namespace Samirin33.AvatarEditor.Animation.Editor
             if (dt <= TimeEps)
                 return false;
 
-            float slopeScale = (curve[i1].value - curve[i0].value) / dt;
-            bool linear = family == ExEaseFamily.Linear;
-            float out0 = linear ? slopeScale : slopeScale * ExEasing.EvaluateDerivative(family, variant, 0f);
-            float in1 = linear ? slopeScale : slopeScale * ExEasing.EvaluateDerivative(family, variant, 1f);
+            float dv = curve[i1].value - curve[i0].value;
+            float slopeScale = dv / dt;
 
-            SetHandle(curve, i0, outgoing: true, out0);
-            SetHandle(curve, i1, outgoing: false, in1);
+            ExEasing.ApproximateCubicBezier(family, variant, out float x1, out float y1, out float x2, out float y2);
+
+            // Unity Weighted: P1=(outWeight, outWeight*outTangent*dt), P2 は in 側
+            float outWeight = Mathf.Clamp(x1, WeightMin, 1f);
+            float inWeight = Mathf.Clamp(1f - x2, WeightMin, 1f);
+            float outTangent;
+            float inTangent;
+            if (Mathf.Abs(dv) <= 1e-8f)
+            {
+                outTangent = 0f;
+                inTangent = 0f;
+            }
+            else
+            {
+                outTangent = slopeScale * (y1 / outWeight);
+                inTangent = slopeScale * ((1f - y2) / inWeight);
+                if (float.IsNaN(outTangent) || float.IsInfinity(outTangent))
+                    outTangent = 0f;
+                if (float.IsNaN(inTangent) || float.IsInfinity(inTangent))
+                    inTangent = 0f;
+            }
+
+            SetWeightedHandle(curve, i0, outgoing: true, outTangent, outWeight);
+            SetWeightedHandle(curve, i1, outgoing: false, inTangent, inWeight);
             return true;
         }
 
-        private static void SetHandle(AnimationCurve curve, int index, bool outgoing, float tangent)
+        private static void SetWeightedHandle(AnimationCurve curve, int index, bool outgoing, float tangent, float weight)
         {
             if (index < 0 || index >= curve.length)
                 return;
 
-            // 片側だけ Free だと Surrounding 再計算で潰れることがあるため両側 Free + Broken にする
+            // SetKey*TangentMode は接線・Weight を潰すので、先に両側を退避する
+            var preserved = curve[index];
             AnimationUtility.SetKeyLeftTangentMode(curve, index, AnimationUtility.TangentMode.Free);
             AnimationUtility.SetKeyRightTangentMode(curve, index, AnimationUtility.TangentMode.Free);
             AnimationUtility.SetKeyBroken(curve, index, true);
 
             var key = curve[index];
-            var side = outgoing ? WeightedMode.Out : WeightedMode.In;
-            bool weighted = key.weightedMode == side || key.weightedMode == WeightedMode.Both;
+            key.inTangent = preserved.inTangent;
+            key.outTangent = preserved.outTangent;
+            key.inWeight = preserved.inWeight;
+            key.outWeight = preserved.outWeight;
+            key.weightedMode = preserved.weightedMode;
+
+            weight = Mathf.Clamp(weight, WeightMin, 1f);
             if (outgoing)
             {
                 key.outTangent = tangent;
-                if (weighted)
-                    key.outWeight = 1f / 3f;
+                key.outWeight = weight;
+                key.weightedMode |= WeightedMode.Out;
             }
             else
             {
                 key.inTangent = tangent;
-                if (weighted)
-                    key.inWeight = 1f / 3f;
+                key.inWeight = weight;
+                key.weightedMode |= WeightedMode.In;
             }
 
             curve.MoveKey(index, key);

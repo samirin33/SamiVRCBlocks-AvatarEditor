@@ -5,13 +5,17 @@ using UnityEngine;
 namespace Samirin33.AvatarEditor.Animation.Editor
 {
     /// <summary>
-    /// C キー用の一時パレット。PopupWindow なので外クリックで閉じる。
+    /// Shift+C 用の一時パレット。PopupWindow なので外クリックで閉じる。
     /// </summary>
     internal sealed class ExCurvePalettePopup : PopupWindowContent
     {
+        /// <summary>適用フラッシュが見えるよう、成功後に閉じるまでの待ち時間。</summary>
+        private const double CloseDelayAfterApply = 0.22;
+
         private readonly ExCurvePaletteUI _ui = new ExCurvePaletteUI();
         private Vector2 _size;
         private bool _closeRequested;
+        private double _closeAt = -1;
 
         public static void OpenNearMouse()
         {
@@ -28,7 +32,7 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         public override void OnOpen()
         {
             _ui.Configure(
-                onApplied: RequestClose,
+                onApplied: ScheduleCloseAfterFeedback,
                 onOpenDockable: () =>
                 {
                     RequestClose();
@@ -51,6 +55,13 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 return;
             }
 
+            if (_closeAt > 0 && EditorApplication.timeSinceStartup >= _closeAt)
+            {
+                RequestClose();
+                editorWindow.Close();
+                return;
+            }
+
             _ui.Draw(rect);
 
             if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
@@ -66,9 +77,16 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 editorWindow.Repaint();
         }
 
+        private void ScheduleCloseAfterFeedback()
+        {
+            _closeAt = EditorApplication.timeSinceStartup + CloseDelayAfterApply;
+            editorWindow?.Repaint();
+        }
+
         private void RequestClose()
         {
             _closeRequested = true;
+            _closeAt = -1;
             editorWindow?.Repaint();
         }
     }
