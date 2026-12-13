@@ -55,6 +55,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static readonly MethodInfo ToolAddBreadCrumbMethod = Method(ToolType, "AddBreadCrumb", new[] { typeof(Object), typeof(bool) });
         private static readonly MethodInfo ToolStoreCurrentViewPositionMethod = Method(ToolType, "StoreCurrentViewPosition");
         private static readonly MethodInfo ToolCenterViewMethod = Method(ToolType, "CenterView");
+        private static readonly MethodInfo ToolUpdateStateMachineSelectionMethod = Method(ToolType, "UpdateStateMachineSelection");
         private static readonly MethodInfo ToolUpdateGraphMethod = Method(ToolType, "UpdateGraph");
 
         private static readonly FieldInfo ToolPanManipulatorField = Field(ToolType, "m_PanManipulator");
@@ -345,7 +346,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             return graph.nodes.FirstOrDefault(nodeType.IsInstanceOfType);
         }
 
-        public static void RebuildGraph()
+        public static void RebuildGraph(bool updateSelection = false)
         {
             var tool = Tool;
             if (tool == null || ToolRebuildGraphMethod == null)
@@ -353,7 +354,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             try
             {
                 var ps = ToolRebuildGraphMethod.GetParameters();
-                ToolRebuildGraphMethod.Invoke(tool, ps.Length == 0 ? null : ps.Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray());
+                object[] args = null;
+                if (ps.Length == 1)
+                    args = new object[] { updateSelection };
+                else if (ps.Length > 1)
+                    args = ps.Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray();
+                ToolRebuildGraphMethod.Invoke(tool, args);
             }
             catch (Exception)
             {
@@ -553,8 +559,27 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         }
 
         /// <summary>
-        /// パンくず末尾に応じてステートマシン / BlendTree の表示を切り替える。
-        /// <c>AddBreadCrumb(..., updateViewPosition: false)</c> のあとに呼ばないと、BlendTree 表示へ戻らない。
+        /// パンくず末尾が StateMachine のとき、グラフの active / parent / root をそれに合わせる。
+        /// BlendTree（ステート）を積む前に呼び、レイヤー切替後の空グラフを防ぐ。
+        /// </summary>
+        public static void UpdateStateMachineSelection()
+        {
+            var tool = Tool;
+            if (tool == null || ToolUpdateStateMachineSelectionMethod == null)
+                return;
+            try
+            {
+                ToolUpdateStateMachineSelectionMethod.Invoke(tool, null);
+            }
+            catch (Exception)
+            {
+                // 同上
+            }
+        }
+
+        /// <summary>
+        /// パンくず末尾に応じて StateMachine グラフ / BlendTree グラフへ切り替える。
+        /// ステートや BlendTree をパンくずに足したあとに呼ぶ。
         /// </summary>
         public static void UpdateGraph()
         {

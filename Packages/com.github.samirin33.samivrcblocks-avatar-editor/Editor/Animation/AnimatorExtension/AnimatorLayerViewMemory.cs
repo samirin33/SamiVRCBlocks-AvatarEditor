@@ -13,6 +13,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     /// Animator ウィンドウでレイヤーを切り替えたとき、各レイヤーごとのパン / ズームと
     /// サブステートマシン・BlendTree への入れ子表示（パンくず）を復元する。
     /// Unity 標準はレイヤー変更でパンくずをルートだけに戻し、ViewTransform も保存しない。
+    /// <see cref="LayerControllerView"/> の OnSelectLayer は set_selectedLayerIndex（内部で ResetUI）のあと
+    /// もう一度 ResetUI するため、復元フラグは同一切替のあいだ残し、毎回の ResetBreadCrumbs 後に戻す。
     /// </summary>
     [InitializeOnLoad]
     internal static class AnimatorLayerViewMemory
@@ -20,9 +22,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private sealed class NavState
         {
             public Object[] Targets = Array.Empty<Object>();
-            /// <summary>パンくず末尾がステートでも Motion が BT なら true（カラム表示中）。</summary>
-            public bool ViewingBlendTree;
-            public string[] CollapsedRelPaths = Array.Empty<string>();
         }
 
         /// <summary>controller InstanceID と layerIndex の組 → 最後に見ていたパンくず。</summary>
@@ -30,6 +29,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         private static bool _suppress;
         private static bool _pendingRestore;
+        private static int _restoreEpoch;
         private static int _restoreControllerId;
         private static int _restoreLayerIndex;
 
@@ -95,6 +95,13 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             _pendingRestore = true;
             _restoreControllerId = controller.GetInstanceID();
             _restoreLayerIndex = value;
+            var epoch = ++_restoreEpoch;
+            // OnSelectLayer が ResetUI を二重に呼ぶため、同一切替が終わるまで pending を残す
+            EditorApplication.delayCall += () =>
+            {
+                if (epoch == _restoreEpoch)
+                    _pendingRestore = false;
+            };
         }
 
         /// <summary>
@@ -104,13 +111,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static void ResetBreadCrumbsPostfix()
         {
             if (_suppress || !_pendingRestore || !AnimatorExtensionSettings.WindowExtension)
-            {
-                _pendingRestore = false;
                 return;
-            }
 
-            _pendingRestore = false;
-            // 同期で戻す。delayCall にすると、直後の BuildBreadCrumbs（Play モード復元など）を上書きしてしまう
+            // pending は delayCall で落とす（2 回目の ResetUI でも再復元するため）
             Restore(_restoreControllerId, _restoreLayerIndex);
         }
 
@@ -121,17 +124,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (controllerId == 0 || layerIndex < 0)
                 return;
 
-            // カラム表示のパン / ズームを先に確定（離れるとルートが消える）
-            AnimatorBlendTreeColumnView.FlushCurrentView();
-
-            // Unity 内蔵キャッシュへ現在のパン / ズームを書き、対象 Object に紐づける
+            // カラム表示中ならパン / ズームを根ごとに残してから離れる
+            AnimatorBlendTreeColumnView.Sync();
             AnimatorGraphAccess.StoreCurrentViewPosition();
 
             var targets = AnimatorGraphAccess.GetBreadCrumbTargets();
-            var rootBt = AnimatorGraphAccess.CurrentBlendTreeRoot;
-            var viewingBt = rootBt != null;
+            // ステート Motion の BT 表示中はパンくずに State だけで BT が無いことがある。
+            // CurrentBlendTreeRoot が取れるなら、末尾が State / BT であることを保存内容で保証する。
+            EnsureBlendTreeBreadcrumbCaptured(targets);
 
-            // 破棄済みを除いてスナップショットする
+            if (targets.Count == 0)
+                return;
+
             var alive = new List<Object>(targets.Count);
             foreach (var t in targets)
             {
@@ -139,18 +143,26 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     alive.Add(t);
             }
 
-            // パンくずに BT が無くても、ステート Motion が BT なら表示中として残す
-            if (alive.Count == 0 && !viewingBt)
+            if (alive.Count == 0)
                 return;
 
-            States[Key(controllerId, layerIndex)] = new NavState
-            {
-                Targets = alive.ToArray(),
-                ViewingBlendTree = viewingBt,
-                CollapsedRelPaths = viewingBt
-                    ? AnimatorBlendTreeColumnView.CollectCollapsedRelativePaths(rootBt).ToArray()
-                    : Array.Empty<string>(),
-            };
+            States[Key(controllerId, layerIndex)] = new NavState { Targets = alive.ToArray() };
+        }
+
+        /// <summary>
+        /// 表示中が BlendTree なのにパンくずが StateMachine で終わっている場合の保険（通常は State で終わる）。
+        /// </summary>
+        private static void EnsureBlendTreeBreadcrumbCaptured(List<Object> targets)
+        {
+            var root = AnimatorGraphAccess.CurrentBlendTreeRoot;
+            if (root == null || targets.Count == 0)
+                return;
+            var last = targets[targets.Count - 1];
+            if (last is BlendTree || last is AnimatorState)
+                return;
+            // 想定外: SM のまま BT を見ている。Selection からステートを補う
+            if (Selection.activeObject is AnimatorState state && state.motion is BlendTree)
+                targets.Add(state);
         }
 
         private static void Restore(int controllerId, int layerIndex)
@@ -164,7 +176,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (AnimatorGraphAccess.SelectedLayerIndex != layerIndex)
                 return;
 
-            if (!States.TryGetValue(Key(controllerId, layerIndex), out var nav) || nav == null)
+            if (!States.TryGetValue(Key(controllerId, layerIndex), out var nav) || nav?.Targets == null || nav.Targets.Length == 0)
             {
                 AnimatorGraphAccess.CenterView();
                 AnimatorGraphAccess.RepaintTool();
@@ -174,7 +186,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var sms = new List<AnimatorStateMachine>();
             AnimatorState state = null;
             var blendTrees = new List<BlendTree>();
-            foreach (var t in nav.Targets ?? Array.Empty<Object>())
+            foreach (var t in nav.Targets)
             {
                 if (t == null)
                     continue;
@@ -192,7 +204,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 }
             }
 
-            // パンくずがルート SM だけの未訪問扱いは CenterView のみ
             if (sms.Count == 0)
             {
                 AnimatorGraphAccess.CenterView();
@@ -206,39 +217,20 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 if (!AnimatorGraphAccess.TryBuildBreadCrumbsFromSMHierarchy(sms))
                     return;
 
-                var enterBlendTree = nav.ViewingBlendTree || state != null || blendTrees.Count > 0;
-                if (blendTrees.Count > 0)
-                {
-                    // 末尾だけ updateViewPosition: true → UpdateGraph が走り BlendTree 表示へ切り替わる
-                    if (state != null)
-                        AnimatorGraphAccess.TryAddBreadCrumb(state, false);
-                    for (var i = 0; i < blendTrees.Count; i++)
-                        AnimatorGraphAccess.TryAddBreadCrumb(blendTrees[i], i == blendTrees.Count - 1);
-                    AnimatorGraphAccess.UpdateGraph();
-                }
-                else if (state != null)
-                {
-                    // ステート Motion が BT のときも true が必要（false だと UpdateGraph が呼ばれずカラムが出ない）
-                    AnimatorGraphAccess.TryAddBreadCrumb(state, true);
-                    AnimatorGraphAccess.UpdateGraph();
-                }
-                else
-                {
-                    // サブステートのみ: ノードグラフを作り直し中央へ
-                    AnimatorGraphAccess.RebuildGraph();
-                    AnimatorGraphAccess.CenterView();
-                }
+                // 末尾がまだ SM のあいだに activeStateMachine を合わせる（このあと State を積むと更新されない）
+                AnimatorGraphAccess.UpdateStateMachineSelection();
+                AnimatorGraphAccess.RebuildGraph(updateSelection: true);
 
-                // RebuildGraph の ValidateBreadCrumbs は同期レイヤー等で State→BT パンくずを落とすことがあるので、
-                // BlendTree 表示へ戻すときは呼ばない。
-                if (enterBlendTree)
-                {
-                    var applyRoot = AnimatorGraphAccess.CurrentBlendTreeRoot;
-                    if (applyRoot != null && nav.CollapsedRelPaths != null && nav.CollapsedRelPaths.Length > 0)
-                        AnimatorBlendTreeColumnView.ApplyCollapsedRelativePaths(applyRoot, nav.CollapsedRelPaths);
-                    AnimatorBlendTreeColumnView.Sync();
-                }
+                if (state != null)
+                    AnimatorGraphAccess.TryAddBreadCrumb(state, false);
 
+                foreach (var bt in blendTrees)
+                    AnimatorGraphAccess.TryAddBreadCrumb(bt, false);
+
+                // State / BlendTree なら BlendTree グラフへ切り替え（カラム表示の CurrentBlendTreeRoot もここで有効になる）
+                AnimatorGraphAccess.UpdateGraph();
+                AnimatorGraphAccess.CenterView();
+                AnimatorBlendTreeColumnView.Sync();
                 AnimatorGraphAccess.RepaintTool();
             }
             finally
