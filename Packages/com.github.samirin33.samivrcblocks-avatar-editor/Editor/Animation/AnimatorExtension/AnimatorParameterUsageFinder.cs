@@ -9,7 +9,7 @@ using Object = UnityEngine.Object;
 namespace Samirin33.AvatarEditor.Tools.Editor
 {
     /// <summary>
-    /// AnimatorController 内でのパラメーター参照を列挙する。
+    /// AnimatorController 内でのパラメーター参照を列挙・改名する。
     /// 遷移条件・ステートのパラメーター駆動・BlendTree に加え、VRC Parameter Driver の name / source も対象にする。
     /// </summary>
     internal static class AnimatorParameterUsageFinder
@@ -116,6 +116,139 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             return set;
+        }
+
+        /// <summary>
+        /// 指定名を name / source に持つ VRC Parameter Driver を Undo 用に収集する。
+        /// Unity の CollectObjectsUsingParameter は Driver を含まないため、改名時に別途渡す。
+        /// </summary>
+        public static void CollectParameterDriverObjects(
+            AnimatorController controller, IEnumerable<string> names, List<Object> into)
+        {
+            if (controller == null || names == null || into == null)
+                return;
+            var targets = names as HashSet<string> ?? new HashSet<string>(names.Where(n => !string.IsNullOrEmpty(n)), StringComparer.Ordinal);
+            if (targets.Count == 0)
+                return;
+
+            var seen = new HashSet<Object>();
+            foreach (var existing in into)
+            {
+                if (existing != null)
+                    seen.Add(existing);
+            }
+
+            void Consider(StateMachineBehaviour[] behaviours)
+            {
+                foreach (var (behaviour, _, name, source) in EnumerateParameterDriverEntries(behaviours))
+                {
+                    if ((name != null && targets.Contains(name)) || (source != null && targets.Contains(source)))
+                    {
+                        if (seen.Add(behaviour))
+                            into.Add(behaviour);
+                    }
+                }
+            }
+
+            WalkParameterDriverBehaviours(controller, Consider);
+        }
+
+        /// <summary>
+        /// コントローラー内の VRC Parameter Driver（書き込み先 name / コピー元 source）を改名する。
+        /// Undo は呼び出し側で Behaviour ごと記録済みであること（ここでは WithoutUndo）。
+        /// </summary>
+        public static void RenameInParameterDrivers(AnimatorController controller, string oldName, string newName)
+        {
+            if (string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName) || oldName == newName)
+                return;
+            RenameInParameterDrivers(controller, new Dictionary<string, string>(1, StringComparer.Ordinal) { { oldName, newName } });
+        }
+
+        public static void RenameInParameterDrivers(AnimatorController controller, IReadOnlyDictionary<string, string> renames)
+        {
+            if (controller == null || renames == null || renames.Count == 0)
+                return;
+
+            WalkParameterDriverBehaviours(controller, behaviours => RenameInBehaviours(behaviours, renames));
+        }
+
+        private static void WalkParameterDriverBehaviours(
+            AnimatorController controller, Action<StateMachineBehaviour[]> visit)
+        {
+            var layers = controller.layers;
+            for (var li = 0; li < layers.Length; li++)
+            {
+                var sm = GetStateMachine(layers, li, out var isSynced);
+                if (sm == null)
+                    continue;
+                if (!isSynced)
+                    WalkParameterDriverBehavioursInStateMachine(sm, visit);
+                else
+                {
+                    foreach (var state in AnimatorControllerWalker.EnumerateStates(sm))
+                        visit(layers[li].GetOverrideBehaviours(state));
+                }
+            }
+        }
+
+        private static void WalkParameterDriverBehavioursInStateMachine(
+            AnimatorStateMachine sm, Action<StateMachineBehaviour[]> visit)
+        {
+            if (sm == null)
+                return;
+            visit(sm.behaviours);
+            foreach (var cs in sm.states)
+            {
+                if (cs.state != null)
+                    visit(cs.state.behaviours);
+            }
+
+            foreach (var child in sm.stateMachines)
+            {
+                if (child.stateMachine != null)
+                    WalkParameterDriverBehavioursInStateMachine(child.stateMachine, visit);
+            }
+        }
+
+        private static void RenameInBehaviours(StateMachineBehaviour[] behaviours, IReadOnlyDictionary<string, string> renames)
+        {
+            if (behaviours == null)
+                return;
+            foreach (var behaviour in behaviours)
+            {
+                if (behaviour == null || behaviour.GetType().Name.IndexOf("ParameterDriver", StringComparison.Ordinal) < 0)
+                    continue;
+
+                var so = new SerializedObject(behaviour);
+                var list = so.FindProperty("parameters");
+                if (list == null || !list.isArray)
+                    continue;
+
+                var changed = false;
+                for (var i = 0; i < list.arraySize; i++)
+                {
+                    var entry = list.GetArrayElementAtIndex(i);
+                    changed |= TryRenameStringProp(entry.FindPropertyRelative("name"), renames);
+                    changed |= TryRenameStringProp(entry.FindPropertyRelative("source"), renames);
+                }
+
+                if (!changed)
+                    continue;
+                // RecordUndoForParameters 側で RegisterCompleteObjectUndo 済み
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(behaviour);
+            }
+        }
+
+        private static bool TryRenameStringProp(SerializedProperty prop, IReadOnlyDictionary<string, string> renames)
+        {
+            if (prop == null || prop.propertyType != SerializedPropertyType.String)
+                return false;
+            var value = prop.stringValue;
+            if (string.IsNullOrEmpty(value) || !renames.TryGetValue(value, out var renamed) || renamed == value)
+                return false;
+            prop.stringValue = renamed;
+            return true;
         }
 
         public static List<Usage> FindUsages(AnimatorController controller, string parameterName)

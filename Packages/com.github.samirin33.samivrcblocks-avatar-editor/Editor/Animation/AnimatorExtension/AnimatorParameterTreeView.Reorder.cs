@@ -92,6 +92,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             RecordUndoForParameters(renames.Keys, "Move Parameter");
             foreach (var kv in renames)
                 RenameParameterRaw(kv.Key, kv.Value);
+            AnimatorParameterUsageFinder.RenameInParameterDrivers(_controller, renames);
             VrcDynamicsParameterRename.ApplyToScene(renames);
 
             var refreshed = _controller.parameters.ToDictionary(p => p.name, StringComparer.Ordinal);
@@ -102,7 +103,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             ordered.InsertRange(Mathf.Clamp(insertAt, 0, ordered.Count), moving.Select(Lookup));
             if (ordered.Count == refreshed.Count)
                 _controller.parameters = ordered.ToArray();
-            PersistControllerParameters();
+            PersistControllerParameters(renames.Count > 0
+                ? AnimatorGraphAccess.ParameterRefreshKind.All
+                : AnimatorGraphAccess.ParameterRefreshKind.ParameterList);
 
             foreach (var (oldPath, newPath) in movedFolders)
                 RemapFolderState(oldPath, newPath);
@@ -158,7 +161,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             _controller.parameters = list.ToArray();
             EditorUtility.SetDirty(_controller);
-            AnimatorGraphAccess.RepaintTool();
+            AnimatorGraphAccess.NotifyParameterDataChanged(AnimatorGraphAccess.ParameterRefreshKind.ParameterList);
         }
 
         /// <summary>
@@ -184,7 +187,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             Undo.RegisterCompleteObjectUndo(controller, "Reorder Parameters by Hierarchy");
             controller.parameters = ordered.ToArray();
             EditorUtility.SetDirty(controller);
-            AnimatorGraphAccess.RepaintTool();
+            AnimatorGraphAccess.NotifyParameterDataChanged(AnimatorGraphAccess.ParameterRefreshKind.ParameterList);
         }
 
         private static List<AnimatorControllerParameter> BuildHierarchyOrder(AnimatorControllerParameter[] parameters)

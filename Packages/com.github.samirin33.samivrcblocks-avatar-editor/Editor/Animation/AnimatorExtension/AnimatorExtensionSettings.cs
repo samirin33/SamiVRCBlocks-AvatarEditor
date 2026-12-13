@@ -31,6 +31,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static readonly Setting<bool> BlendTreeColumnViewSetting = Bool("BlendTreeColumnView", true);
         private static readonly Setting<int> BlendTreeColumnsSetting = Int("BlendTreeColumns", AnimatorBlendTreeColumnView.DefaultColumnMask);
         private static readonly Setting<bool> WindowExtensionSetting = Bool("FooterExtended", true);
+        private static readonly Setting<bool> FocusOnPlayModeSetting = Bool("FocusOnPlayMode", true);
 
         /// <summary>Animator 編集中の Inspector を AnimatorStateController 表示で上書きする。</summary>
         public static bool InspectorOverride { get => InspectorOverrideSetting.Value; set => InspectorOverrideSetting.Value = value; }
@@ -77,6 +78,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         /// <summary>BlendTree のカラム表示で見せる列（<see cref="AnimatorBlendTreeColumnView.Column"/> のビットマスク）。</summary>
         public static int BlendTreeColumns { get => BlendTreeColumnsSetting.Value; set => BlendTreeColumnsSetting.Value = value; }
+
+        /// <summary>
+        /// Play モード開始時に表示位置を復元したあと、Animator ウィンドウへフォーカスを移すか。
+        /// オフだと Game ビューなど他ウィンドウのフォーカスを奪わない。
+        /// </summary>
+        public static bool FocusOnPlayMode { get => FocusOnPlayModeSetting.Value; set => FocusOnPlayModeSetting.Value = value; }
 
         private static Setting<bool> Bool(string key, bool defaultValue) =>
             new Setting<bool>(key, defaultValue, ProjectScopedEditorSettings.GetBool, ProjectScopedEditorSettings.SetBool);

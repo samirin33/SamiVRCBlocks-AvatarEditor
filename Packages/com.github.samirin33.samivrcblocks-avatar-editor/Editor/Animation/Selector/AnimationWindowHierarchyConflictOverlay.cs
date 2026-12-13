@@ -20,6 +20,7 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         private static readonly Color ConflictTextColor = new Color(0.75f, 0.35f, 1f, 1f);
         private const string ConflictSuffix = " (Conflict!)";
         private const float ValueFieldOffsetFromRightSide = 100f;
+        private const double CacheTtlSeconds = 1.0;
 
         private static Type _hierarchyGuiType;
         private static Type _nodeType;
@@ -35,13 +36,16 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
         private static int _cachedControllerId;
         private static int _cachedGeneration = -1;
         private static ConflictEntry[] _cachedEntries = Array.Empty<ConflictEntry>();
+        private static Dictionary<string, ConflictEntry[]> _cachedByPath = new Dictionary<string, ConflictEntry[]>();
         private static GameObject _cachedRoot;
         private static AnimationClip _cachedClip;
         private static double _nextRefreshTime;
+        private static bool _hasResolvedContext;
 
         private static object _activeConflictNode;
         private static string _savedDisplayName;
         private static List<ConflictEntry> _activeMatched;
+        private static readonly List<ConflictEntry> _matchScratch = new List<ConflictEntry>(4);
         private static GameObject _activeRoot;
         private static AnimationClip _activeClip;
         private static bool _overrideNextTextColor;
@@ -132,16 +136,17 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             if (node == null || _displayNameProp == null)
                 return;
 
-            var path = _nodePathField?.GetValue(node) as string;
-            if (path == null)
+            // 競合が無い／未解決キャッシュが空なら、行ごとのリフレクションを避ける
+            if (!TryGetConflictContext(out var root, out var clip, out var byPath) || byPath == null || byPath.Count == 0)
                 return;
 
-            if (!TryGetConflictContext(out var root, out var clip, out var entries) || entries.Length == 0)
+            var path = _nodePathField?.GetValue(node) as string ?? "";
+            if (!byPath.TryGetValue(path, out var pathEntries) || pathEntries == null || pathEntries.Length == 0)
                 return;
 
             var propertyName = _nodePropertyField?.GetValue(node) as string;
             var animType = _nodeTypeField?.GetValue(node) as Type;
-            if (!TryFindMatchingConflicts(entries, path, propertyName, animType, out var matched) || matched.Count == 0)
+            if (!TryFindMatchingConflicts(pathEntries, propertyName, animType, out var matched) || matched.Count == 0)
                 return;
 
             // Missing と同じく displayName + warningText を一度の Label で描く
@@ -164,17 +169,20 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             if (_displayNameProp != null && _savedDisplayName != null)
                 _displayNameProp.SetValue(node, _savedDisplayName);
 
-            var nameRect = GetNameLabelRect(__instance, rect, node, indent);
             var evt = Event.current;
             if (evt != null
                 && evt.type == EventType.MouseDown
                 && evt.button == 2
-                && nameRect.Contains(evt.mousePosition)
                 && _activeMatched != null
                 && _activeMatched.Count > 0)
             {
-                ClipConflictDetailsWindow.Open(_activeClip, _activeMatched, _activeRoot);
-                evt.Use();
+                var nameRect = GetNameLabelRect(__instance, rect, node, indent);
+                if (nameRect.Contains(evt.mousePosition))
+                {
+                    // 詳細ウィンドウへ渡す前にスクラッチリストをコピー（再利用で中身が消えるため）
+                    ClipConflictDetailsWindow.Open(_activeClip, new List<ConflictEntry>(_activeMatched), _activeRoot);
+                    evt.Use();
+                }
             }
 
             ClearActiveNode();
@@ -209,74 +217,148 @@ namespace Samirin33.SamirinVRCUtility.AvatarEditor
             return labelRect;
         }
 
-        private static bool TryGetConflictContext(out GameObject root, out AnimationClip clip, out ConflictEntry[] entries)
+        /// <summary>
+        /// 行ごとではなく TTL / generation 単位でコンテキストを解決する。
+        /// 競合ゼロ時もキャッシュして FindObjectsOfTypeAll 連打を防ぐ。
+        /// </summary>
+        private static bool TryGetConflictContext(
+            out GameObject root,
+            out AnimationClip clip,
+            out Dictionary<string, ConflictEntry[]> byPath)
         {
+            root = _cachedRoot;
+            clip = _cachedClip;
+            byPath = _cachedByPath;
+
+            var generation = AnimationClipSelector.PathConflictCacheGeneration;
+            var now = EditorApplication.timeSinceStartup;
+            if (_hasResolvedContext
+                && generation == _cachedGeneration
+                && now < _nextRefreshTime
+                && _cachedByPath != null)
+            {
+                return _cachedByPath.Count > 0;
+            }
+
             root = null;
             clip = null;
-            entries = Array.Empty<ConflictEntry>();
+            byPath = null;
 
             if (!AnimationWindowHelper.TryGetAnimationWindowStateUnfocused(out root, out clip, out _))
+            {
+                StoreEmptyContext(generation, now);
                 return false;
+            }
+
             if (root == null || clip == null)
+            {
+                StoreEmptyContext(generation, now);
                 return false;
+            }
 
             var animator = AnimationClipSelector.GetAnimatorFromRoot(root);
             var controller = animator != null ? animator.runtimeAnimatorController : null;
             if (controller == null)
+            {
+                StoreEmptyContext(generation, now);
                 return false;
+            }
 
             var settings = AnimationClipSelector.LoadOrCreateSettings();
             if (settings != null && settings.IsIgnoredClip(clip))
+            {
+                StoreEmptyContext(generation, now);
                 return false;
+            }
 
             var clipId = clip.GetInstanceID();
             var controllerId = controller.GetInstanceID();
-            var generation = AnimationClipSelector.PathConflictCacheGeneration;
-            var now = EditorApplication.timeSinceStartup;
 
-            if (generation == _cachedGeneration
+            // 同一 clip/controller ならエントリ再構築を省略（TTL 切れでも generation 不変なら索引だけ再利用）
+            if (_hasResolvedContext
+                && generation == _cachedGeneration
                 && clipId == _cachedClipId
                 && controllerId == _cachedControllerId
-                && now < _nextRefreshTime
-                && _cachedEntries != null)
+                && _cachedByPath != null)
             {
-                root = _cachedRoot != null ? _cachedRoot : root;
-                clip = _cachedClip != null ? _cachedClip : clip;
-                entries = _cachedEntries;
-                return entries.Length > 0;
+                _cachedRoot = root;
+                _cachedClip = clip;
+                _nextRefreshTime = now + CacheTtlSeconds;
+                byPath = _cachedByPath;
+                return _cachedByPath.Count > 0;
             }
 
             var cache = AnimationClipSelector.BuildPathConflictCache(controller);
+            var entries = cache.TryGetValue(clipId, out var found) && found != null ? found : Array.Empty<ConflictEntry>();
+
             _cachedClipId = clipId;
             _cachedControllerId = controllerId;
             _cachedGeneration = generation;
             _cachedRoot = root;
             _cachedClip = clip;
-            _nextRefreshTime = now + 1.0;
+            _cachedEntries = entries;
+            _cachedByPath = BuildPathIndex(entries);
+            _nextRefreshTime = now + CacheTtlSeconds;
+            _hasResolvedContext = true;
 
-            _cachedEntries = cache.TryGetValue(clipId, out var found) && found != null ? found : Array.Empty<ConflictEntry>();
-            entries = _cachedEntries;
-            return entries.Length > 0;
+            byPath = _cachedByPath;
+            return _cachedByPath.Count > 0;
         }
 
-        private static bool TryFindMatchingConflicts(
-            ConflictEntry[] entries,
-            string path,
-            string propertyName,
-            Type animType,
-            out List<ConflictEntry> matched)
+        private static void StoreEmptyContext(int generation, double now)
         {
-            matched = new List<ConflictEntry>();
-            path = path ?? "";
-            propertyName = propertyName ?? "";
-            var typeName = animType != null ? animType.Name : "";
+            _cachedClipId = 0;
+            _cachedControllerId = 0;
+            _cachedGeneration = generation;
+            _cachedRoot = null;
+            _cachedClip = null;
+            _cachedEntries = Array.Empty<ConflictEntry>();
+            _cachedByPath = new Dictionary<string, ConflictEntry[]>();
+            _nextRefreshTime = now + CacheTtlSeconds;
+            _hasResolvedContext = true;
+        }
 
+        private static Dictionary<string, ConflictEntry[]> BuildPathIndex(ConflictEntry[] entries)
+        {
+            var map = new Dictionary<string, ConflictEntry[]>();
+            if (entries == null || entries.Length == 0)
+                return map;
+
+            var buckets = new Dictionary<string, List<ConflictEntry>>();
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
                 if (entry == null)
                     continue;
-                if ((entry.Path ?? "") != path)
+                var path = entry.Path ?? "";
+                if (!buckets.TryGetValue(path, out var list))
+                {
+                    list = new List<ConflictEntry>(2);
+                    buckets[path] = list;
+                }
+                list.Add(entry);
+            }
+
+            foreach (var kv in buckets)
+                map[kv.Key] = kv.Value.ToArray();
+            return map;
+        }
+
+        private static bool TryFindMatchingConflicts(
+            ConflictEntry[] pathEntries,
+            string propertyName,
+            Type animType,
+            out List<ConflictEntry> matched)
+        {
+            matched = _matchScratch;
+            matched.Clear();
+            propertyName = propertyName ?? "";
+            var typeName = animType != null ? animType.Name : "";
+
+            for (int i = 0; i < pathEntries.Length; i++)
+            {
+                var entry = pathEntries[i];
+                if (entry == null)
                     continue;
 
                 if (!string.IsNullOrEmpty(propertyName))

@@ -18,10 +18,11 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     /// ノード情報（Clip 名 / 長さ / ループ）、ノードの大きさ統一、X/Y 別グリッド（表示・スナップ）、
     /// 選択ノードに接続した遷移の強調・前面表示・クリック優先、他ノード上を通過する遷移の破線表示、
     /// 複数選択の順序ハイライト、Alt+クリックでのステート色、Alt+ドラッグでの遷移カーブ、遷移条件のコピー / ペースト、
-    /// Ctrl+V でのステート貼り付け位置を画面中央にする、サブステートマシンへ移動したときの配置維持。
+    /// Ctrl+V でのステート貼り付け位置を画面中央にする、サブステートマシンへ移動したときの配置維持、
+    /// サブステート内デフォルトの右クリックメニュー。
     /// </summary>
     /// <remarks>
-    /// 責務ごとに partial で分割している（Interaction: 名前変更・Alt 操作・コピー / ペースト・移動、Edges: 遷移の描画、
+    /// 責務ごとに partial で分割している（Interaction: 名前変更・Alt 操作・コピー / ペースト・移動・サブステート内デフォルト、Edges: 遷移の描画、
     /// LiveLink: Play モード中の再生位置、EditAnimation: 編集演出、BottomBar: 下部バー）。
     /// </remarks>
     [InitializeOnLoad]
@@ -98,6 +99,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             TryPatch(harmony, AnimatorGraphAccess.SmEdgeGUIType, "FindClosestEdge", prefix: nameof(FindClosestEdgePrefix));
 
             TryPatch(harmony, AnimatorGraphAccess.ToolType, "DoGraphBottomBar", postfix: nameof(DoGraphBottomBarPostfix));
+
+            // ステート右クリックメニューへ「サブステート内のデフォルトにする」を足す
+            try
+            {
+                var showAsContext = AccessTools.DeclaredMethod(typeof(GenericMenu), nameof(GenericMenu.ShowAsContext));
+                if (showAsContext != null)
+                    harmony.Patch(showAsContext, prefix: Hook(nameof(GenericMenuShowAsContextPrefix)));
+            }
+            catch (Exception ex)
+            {
+                LogPatchFailure("GenericMenu.ShowAsContext", ex);
+            }
 
             // Ctrl+V は Unity が Vector3.zero で貼るため、表示中グラフの画面中央へ差し替える
             // （右クリック Paste はマウス座標、Duplicate は元位置＋オフセットを渡す）

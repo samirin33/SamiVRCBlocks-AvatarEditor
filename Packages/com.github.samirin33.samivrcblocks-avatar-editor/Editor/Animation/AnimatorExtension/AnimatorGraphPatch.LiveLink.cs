@@ -63,6 +63,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             _savedLiveLinkHost = null;
             _savedLiveLinkInfo = null;
+            ArmSubStateDefaultContextMenu(__instance);
             HandleStateTitleClick(__instance, __0);
             if (!Application.isPlaying || __0 == null || !AnimatorGraphAccess.IsStateMachineGraphGUI(__0))
                 return;
@@ -88,6 +89,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 _liveLinkInfoField.SetValue(_savedLiveLinkHost, _savedLiveLinkInfo);
             _savedLiveLinkHost = null;
             _savedLiveLinkInfo = null;
+            // ShowAsContext まで届かなかった ContextClick 用の残りフラグを捨てる
+            _pendingSubStateDefaultMenuState = null;
             return __exception;
         }
 

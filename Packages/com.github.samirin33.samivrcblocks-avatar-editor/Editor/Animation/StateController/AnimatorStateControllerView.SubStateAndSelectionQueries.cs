@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
-using UnityEditorInternal;
 using UnityEngine;
 using AnimatorController = UnityEditor.Animations.AnimatorController;
 using AnimatorControllerParameterType = UnityEngine.AnimatorControllerParameterType;
@@ -22,23 +21,44 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 .ToList();
         }
 
-        private void DrawSetSubStateDefaultButtonIfNeeded()
-        {
-            if (Selection.activeObject is not AnimatorState selectedState ||
-                !TryGetSubStateDefaultActionContextForState(selectedState, out var ctx))
-                return;
+        /// <summary>
+        /// 指定ステートを、所属する非ルートのサブステートマシンのデフォルトにできるとき true。
+        /// グラフ右クリックメニューの表示判定と実行に使う。
+        /// </summary>
+        internal static bool CanSetAsSubStateDefault(AnimatorState selectedState) =>
+            TryGetSubStateDefaultActionContextForState(selectedState, out var ctx) &&
+            ctx.parentStateMachine.defaultState != ctx.selectedState;
 
+        /// <summary>
+        /// サブステートマシン内のデフォルトステートを変更し、グラフを即時再構築する。
+        /// </summary>
+        internal static void SetSubStateMachineDefaultStateAndRefresh(AnimatorState selectedState)
+        {
+            if (!TryGetSubStateDefaultActionContextForState(selectedState, out var ctx))
+                return;
             if (ctx.parentStateMachine.defaultState == ctx.selectedState)
                 return;
 
-            EditorGUILayout.BeginHorizontal();
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button(new GUIContent(" サブステート内のデフォルトにする", EditorGUIUtility.FindTexture("d_Favorite"),
-                    "このステートを親サブステートマシンのデフォルトステートに設定します"), GUILayout.Height(20f)))
-                SetSubStateMachineDefaultStateAndMoveToOldest(ctx);
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
-            EditorGUILayout.Space(8f);
+            var states = ctx.parentStateMachine.states;
+            var selectedIndex = Array.FindIndex(states, s => s.state == ctx.selectedState);
+            if (selectedIndex < 0)
+                return;
+
+            Undo.RecordObject(ctx.parentStateMachine, "Set SubStateMachine Default State");
+
+            // デフォルトにしたステートを配列先頭へ寄せる（従来挙動）
+            if (selectedIndex > 0)
+            {
+                ctx.parentStateMachine.states = states
+                    .Where((_, i) => i == selectedIndex)
+                    .Concat(states.Where((_, i) => i != selectedIndex))
+                    .ToArray();
+            }
+
+            ctx.parentStateMachine.defaultState = ctx.selectedState;
+            SaveOwningAssets(ctx.controller);
+            // Entry からのオレンジ矢印は RebuildGraph しないと差し替わらない
+            AnimatorGraphAccess.RebuildGraph();
         }
 
         /// <summary>
@@ -94,33 +114,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             return false;
-        }
-
-        private void SetSubStateMachineDefaultStateAndMoveToOldest(SubStateDefaultActionContext ctx)
-        {
-            if (ctx == null || ctx.controller == null || ctx.parentStateMachine == null || ctx.selectedState == null)
-                return;
-
-            var states = ctx.parentStateMachine.states;
-            var selectedIndex = Array.FindIndex(states, s => s.state == ctx.selectedState);
-            if (selectedIndex < 0)
-                return;
-
-            Undo.RecordObject(ctx.parentStateMachine, "Set SubStateMachine Default State");
-
-            if (selectedIndex > 0)
-            {
-                ctx.parentStateMachine.states = states
-                    .Where((_, i) => i == selectedIndex)
-                    .Concat(states.Where((_, i) => i != selectedIndex))
-                    .ToArray();
-            }
-
-            ctx.parentStateMachine.defaultState = ctx.selectedState;
-            SaveOwningAssets(ctx.controller);
-            RefreshSelection();
-            Repaint();
-            InternalEditorUtility.RepaintAllViews();
         }
 
         /// <summary>

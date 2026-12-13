@@ -182,6 +182,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             Toggle("選択ステートの遷移を強調・前面表示", AnimatorExtensionSettings.EdgeHighlight, v => AnimatorExtensionSettings.EdgeHighlight = v);
             Toggle("ステート上を通過する遷移を破線で表示", AnimatorExtensionSettings.EdgePassThrough, v => AnimatorExtensionSettings.EdgePassThrough = v);
             Toggle("遷移の作成・ステートのドロップ確定時にアニメーション", AnimatorExtensionSettings.EditAnimation, v => AnimatorExtensionSettings.EditAnimation = v);
+            Toggle("Play 開始時に Animator へフォーカス", AnimatorExtensionSettings.FocusOnPlayMode, v => AnimatorExtensionSettings.FocusOnPlayMode = v);
             menu.AddSeparator("");
             foreach (var every in new[] { 0, 5, 10 })
             {

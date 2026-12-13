@@ -14,11 +14,16 @@ namespace Samirin33.AvatarEditor.Animation.Editor
     [InitializeOnLoad]
     internal static class ExAnimEditorToolbarPatch
     {
+        private static readonly GUIContent LoopToggleContent =
+            new GUIContent("ループ", "AnimationClip の Loop Time");
+
         private static FieldInfo _stateField;
         private static PropertyInfo _activeClipProp;
         private static PropertyInfo _selectionProp;
         private static PropertyInfo _animationIsEditableProp;
         private static PropertyInfo _showFrameRateProp;
+        private static int _cachedLoopClipId;
+        private static bool _cachedLoopTime;
 
         static ExAnimEditorToolbarPatch()
         {
@@ -81,21 +86,29 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                         editable = (bool)_animationIsEditableProp.GetValue(selection);
                 }
 
-                var settings = AnimationUtility.GetAnimationClipSettings(clip);
+                var clipId = clip.GetInstanceID();
+                if (clipId != _cachedLoopClipId)
+                {
+                    _cachedLoopClipId = clipId;
+                    _cachedLoopTime = AnimationUtility.GetAnimationClipSettings(clip).loopTime;
+                }
+
                 using (new EditorGUI.DisabledScope(!editable))
                 {
                     EditorGUI.BeginChangeCheck();
                     bool loop = GUILayout.Toggle(
-                        settings.loopTime,
-                        new GUIContent("ループ", "AnimationClip の Loop Time"),
+                        _cachedLoopTime,
+                        LoopToggleContent,
                         EditorStyles.toolbarButton,
                         GUILayout.Width(48f));
                     if (EditorGUI.EndChangeCheck())
                     {
+                        var settings = AnimationUtility.GetAnimationClipSettings(clip);
                         Undo.RecordObject(clip, "Toggle Animation Loop");
                         settings.loopTime = loop;
                         AnimationUtility.SetAnimationClipSettings(clip, settings);
                         EditorUtility.SetDirty(clip);
+                        _cachedLoopTime = loop;
                     }
                 }
             }

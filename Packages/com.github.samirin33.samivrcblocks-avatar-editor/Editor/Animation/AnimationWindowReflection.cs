@@ -16,12 +16,18 @@ namespace Samirin33.AvatarEditor.Animation.Editor
         internal const BindingFlags InstanceFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
         private static readonly Type AnimationWindowType = typeof(EditorWindow).Assembly.GetType("UnityEditor.AnimationWindow");
+        private static EditorWindow _cachedAnimationWindow;
 
         public static EditorWindow GetAnimationWindow()
         {
             if (AnimationWindowType == null) return null;
+            // FindObjectsOfTypeAll は高コスト。Hierarchy 行ごと等の頻出呼び出し向けにキャッシュする。
+            if (_cachedAnimationWindow != null)
+                return _cachedAnimationWindow;
+
             var windows = (EditorWindow[])Resources.FindObjectsOfTypeAll(AnimationWindowType);
-            return windows.Length > 0 ? windows[0] : null;
+            _cachedAnimationWindow = windows.Length > 0 ? windows[0] : null;
+            return _cachedAnimationWindow;
         }
 
         public static bool TryGetAnimationWindowState(out object state)

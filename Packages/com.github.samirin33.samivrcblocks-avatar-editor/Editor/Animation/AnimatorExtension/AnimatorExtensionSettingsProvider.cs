@@ -16,7 +16,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 label = "Animator Extension",
                 keywords = new HashSet<string>(new[]
                 {
-                    "Animator", "Inspector", "Grid", "Snap", "Parameter", "Transition", "BlendTree", "Column", "カラム", "グリッド", "スナップ", "パラメーター", "遷移", "従来", "拡張"
+                    "Animator", "Inspector", "Grid", "Snap", "Parameter", "Transition", "BlendTree", "Column",
+                    "カラム", "グリッド", "スナップ", "パラメーター", "遷移", "従来", "拡張", "Play", "Focus", "フォーカス"
                 }),
                 guiHandler = OnGUI
             };
@@ -36,6 +37,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 var windowExt = EditorGUILayout.ToggleLeft(
                     "Animator ウィンドウを拡張表示（オフで Unity 従来 UI）",
                     AnimatorExtensionSettings.WindowExtension);
+
+                EditorGUILayout.Space(6);
+                EditorGUILayout.LabelField("Play モード", EditorStyles.boldLabel);
+                var focusOnPlay = EditorGUILayout.ToggleLeft(
+                    "Play 開始時の表示復元で Animator ウィンドウへフォーカスする",
+                    AnimatorExtensionSettings.FocusOnPlayMode);
 
                 EditorGUILayout.Space(6);
                 EditorGUILayout.LabelField("Inspector", EditorStyles.boldLabel);
@@ -71,6 +78,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 if (EditorGUI.EndChangeCheck())
                 {
                     AnimatorExtensionSettings.WindowExtension = windowExt;
+                    AnimatorExtensionSettings.FocusOnPlayMode = focusOnPlay;
                     AnimatorExtensionSettings.InspectorOverride = inspector;
                     AnimatorExtensionSettings.ParameterTree = tree;
                     AnimatorExtensionSettings.NodeInfo = nodeInfo;

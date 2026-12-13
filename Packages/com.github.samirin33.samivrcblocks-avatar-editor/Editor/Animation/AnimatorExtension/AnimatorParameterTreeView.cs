@@ -150,6 +150,10 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     _search = s ?? "";
 
                 GUILayout.Space(4f);
+                var reload = SamirinUi.Icon(SamirinUi.Icons.Refresh, "パラメーター一覧を再読み込み", "↺");
+                if (GUILayout.Button(reload, EditorStyles.toolbarButton, GUILayout.Width(28f)))
+                    ReloadParameters();
+
                 using (new EditorGUI.DisabledScope(AnimatorGraphAccess.LiveLink))
                 {
                     if (GUILayout.Button(EditorGUIUtility.TrIconContent(FolderIconName, "フォルダを追加"), EditorStyles.toolbarButton, GUILayout.Width(28f)))
@@ -167,6 +171,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     }
                 }
             }
+        }
+
+        /// <summary>一覧・使用中判定・Unity 側パラメーター／グラフ／インスペクタのキャッシュを今すぐ捨て直す。</summary>
+        public void ReloadParameters()
+        {
+            _controller = AnimatorGraphAccess.ActiveController;
+            InvalidateUsedParameterCache();
+            AnimatorGraphAccess.ReloadParameterCaches();
+            if (_controller != null)
+                RebuildTree();
+            else
+                AnimatorGraphAccess.RepaintTool();
         }
 
         /// <summary>未使用パラメーターを確認ダイアログのうえまとめて削除する（Tools メニューから呼ぶ）。</summary>

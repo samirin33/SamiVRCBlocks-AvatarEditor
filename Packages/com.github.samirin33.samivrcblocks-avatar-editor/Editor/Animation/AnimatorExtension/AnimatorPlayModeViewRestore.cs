@@ -375,7 +375,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (hierarchy == null || hierarchy.Count == 0)
                 return false;
 
-            if (!AnimatorGraphAccess.TryNavigateTo(layerIndex, hierarchy, null))
+            // Play 中は設定次第でフォーカスを奪わない（Edit 復帰時は復元先を見せるためフォーカスする）
+            var focusWindow = editMode || AnimatorExtensionSettings.FocusOnPlayMode;
+            if (!AnimatorGraphAccess.TryNavigateTo(layerIndex, hierarchy, null, focusWindow))
                 return false;
 
             AnimatorState state = null;

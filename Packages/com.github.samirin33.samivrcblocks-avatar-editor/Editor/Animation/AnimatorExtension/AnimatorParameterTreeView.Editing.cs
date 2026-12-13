@@ -66,7 +66,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 newName = _controller.MakeUniqueParameterName(newName);
             RecordUndoForParameters(new[] { oldName }, "Parameter renamed");
             RenameParameterRaw(oldName, newName);
-            PersistControllerParameters();
+            AnimatorParameterUsageFinder.RenameInParameterDrivers(_controller, oldName, newName);
+            PersistControllerParameters(AnimatorGraphAccess.ParameterRefreshKind.All);
             VrcDynamicsParameterRename.ApplyToScene(oldName, newName);
             SelectOnly(newName, false);
         }
@@ -94,7 +95,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 renames[t] = renamed;
             }
 
-            PersistControllerParameters();
+            AnimatorParameterUsageFinder.RenameInParameterDrivers(_controller, renames);
+            PersistControllerParameters(AnimatorGraphAccess.ParameterRefreshKind.All);
             VrcDynamicsParameterRename.ApplyToScene(renames);
             RemapFolderState(oldPath, newPath);
             SelectOnly(newPath, true);
@@ -102,6 +104,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
         /// <summary>
         /// Unity の Parameters 一覧と同じ手順で名前を変える（遷移条件・BlendTree の参照も追従）。
+        /// VRC Parameter Driver は Unity 側が追従しないため、呼び出し側で RenameInParameterDrivers する。
         /// 先にインデックスを取り、RenameParameter（参照更新）の後に配列スロットの名前を書き戻す。
         /// </summary>
         private void RenameParameterRaw(string oldName, string newName)
@@ -133,28 +136,40 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             return Array.FindIndex(_controller.parameters, p => p.name == name);
         }
 
-        /// <summary>パラメーター変更をアセットへ確定し、遷移条件・ピッカーなどがすぐ新名・新パラメーターを認識できるようにする。</summary>
-        private void PersistControllerParameters()
+        /// <summary>
+        /// パラメーター変更をアセットへ確定し、Unity 側キャッシュへ伝える。
+        /// 新規作成は一覧のみ、改名・移動・削除はグラフ／インスペクタも含める（重い処理は遅延）。
+        /// </summary>
+        private void PersistControllerParameters(
+            AnimatorGraphAccess.ParameterRefreshKind refresh =
+                AnimatorGraphAccess.ParameterRefreshKind.ParameterList | AnimatorGraphAccess.ParameterRefreshKind.Inspectors)
         {
             if (_controller == null)
                 return;
             EditorUtility.SetDirty(_controller);
             AssetDatabase.SaveAssetIfDirty(_controller);
             InvalidateUsedParameterCache();
+            AnimatorGraphAccess.NotifyParameterDataChanged(refresh);
         }
 
-        /// <summary>パラメーターを参照している遷移・BlendTree 等（Unity 内部の CollectObjectsUsingParameter）。重複は除かない。</summary>
+        /// <summary>
+        /// パラメーターを参照している遷移・BlendTree 等（Unity 内部の CollectObjectsUsingParameter）に加え、
+        /// VRC Parameter Driver も Undo 対象に含める。重複は除かない。
+        /// </summary>
         private List<Object> CollectObjectsUsing(IEnumerable<string> names)
         {
+            var nameList = names as IList<string> ?? names.ToList();
             var result = new List<Object>();
-            if (CollectObjectsUsingParameterMethod == null)
-                return result;
-            foreach (var n in names)
+            if (CollectObjectsUsingParameterMethod != null)
             {
-                if (CollectObjectsUsingParameterMethod.Invoke(_controller, new object[] { n }) is Object[] used)
-                    result.AddRange(used.Where(o => o != null));
+                foreach (var n in nameList)
+                {
+                    if (CollectObjectsUsingParameterMethod.Invoke(_controller, new object[] { n }) is Object[] used)
+                        result.AddRange(used.Where(o => o != null));
+                }
             }
 
+            AnimatorParameterUsageFinder.CollectParameterDriverObjects(_controller, nameList, result);
             return result;
         }
 
@@ -631,7 +646,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             EditorUtility.SetDirty(_controller);
             SelectOnly(null, false);
             InvalidateUsedParameterCache();
-            AnimatorGraphAccess.RepaintTool();
+            AnimatorGraphAccess.NotifyParameterDataChanged(AnimatorGraphAccess.ParameterRefreshKind.All);
         }
 
         private static string DescribeUsage(Object o)

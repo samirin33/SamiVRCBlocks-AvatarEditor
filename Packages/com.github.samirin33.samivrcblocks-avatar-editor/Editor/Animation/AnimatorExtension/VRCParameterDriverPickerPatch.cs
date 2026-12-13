@@ -17,6 +17,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     {
         private static FieldInfo _namesField;
         private static FieldInfo _typesField;
+        private static MethodInfo _updateParametersMethod;
+        private static Type _editorType;
 
         static VRCParameterDriverPickerPatch()
         {
@@ -26,15 +28,16 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static void Apply(HarmonyLib.Harmony harmony)
         {
             // VRChat SDK 未導入のプロジェクトでは型が無いので何もしない
-            var type = AccessTools.TypeByName("AvatarParameterDriverEditor");
-            if (type == null)
+            _editorType = AccessTools.TypeByName("AvatarParameterDriverEditor");
+            if (_editorType == null)
                 return;
 
             try
             {
-                var method = AccessTools.DeclaredMethod(type, "DrawParameterDropdown", new[] { typeof(SerializedProperty), typeof(string) });
-                _namesField = AccessTools.Field(type, "parameterNames");
-                _typesField = AccessTools.Field(type, "parameterTypes");
+                var method = AccessTools.DeclaredMethod(_editorType, "DrawParameterDropdown", new[] { typeof(SerializedProperty), typeof(string) });
+                _namesField = AccessTools.Field(_editorType, "parameterNames");
+                _typesField = AccessTools.Field(_editorType, "parameterTypes");
+                _updateParametersMethod = AccessTools.DeclaredMethod(_editorType, "UpdateParameters", Type.EmptyTypes);
                 if (method == null || _namesField == null || _typesField == null)
                 {
                     Debug.LogWarning("[SamiVRCBlocks] AnimatorExtension: AvatarParameterDriverEditor の構造が想定と異なるため、パラメーター選択の差し替えをスキップしました");
@@ -49,9 +52,51 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
         }
 
+        /// <summary>
+        /// 開いている AvatarParameterDriverEditor の候補キャッシュを、現在の AnimatorController.parameters から取り直す。
+        /// 拡張インスペクタは Behaviour 用 Editor を保持し続けるため、OnEnable だけでは改名後に更新されない。
+        /// </summary>
+        internal static void RefreshOpenEditors()
+        {
+            if (_editorType == null || _updateParametersMethod == null)
+                return;
+
+            var editors = Resources.FindObjectsOfTypeAll(_editorType);
+            foreach (var editor in editors)
+            {
+                if (editor == null)
+                    continue;
+                try
+                {
+                    _updateParametersMethod.Invoke(editor, null);
+                }
+                catch (Exception)
+                {
+                    // 破棄直後の Editor は無視
+                }
+            }
+        }
+
+        private static void EnsureParametersUpToDate(UnityEditor.Editor editor)
+        {
+            if (editor == null || _updateParametersMethod == null)
+                return;
+            try
+            {
+                _updateParametersMethod.Invoke(editor, null);
+            }
+            catch (Exception)
+            {
+                // UpdateParameters 内でコントローラーが取れない場合はそのまま描画する
+            }
+        }
+
         // 引数名 (name / label) と __result は元メソッド int DrawParameterDropdown(SerializedProperty name, string label) に合わせる
         private static bool DrawParameterDropdownPrefix(UnityEditor.Editor __instance, SerializedProperty name, string label, ref int __result)
         {
+            // 拡張インスペクタのキャッシュ Editor でも、毎回コントローラーから候補を取り直す
+            EnsureParametersUpToDate(__instance);
+
             var names = _namesField.GetValue(__instance) as string[];
             var types = _typesField.GetValue(__instance) as AnimatorControllerParameterType[];
             int IndexOf(string n) => names != null ? Array.IndexOf(names, n) : -1;

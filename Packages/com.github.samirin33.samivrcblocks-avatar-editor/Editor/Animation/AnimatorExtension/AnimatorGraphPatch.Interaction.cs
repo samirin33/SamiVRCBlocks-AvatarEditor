@@ -297,6 +297,42 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 AnimatorTransitionPasteboard.Paste(transitions, conditions: true, settings: false);
         }
 
+        // ---- サブステート内デフォルト（ステート右クリック） ----
+
+        /// <summary>
+        /// StateNode.NodeUI が ContextClick を処理する直前に立て、
+        /// 続く <see cref="GenericMenu.ShowAsContext"/> でメニュー項目を足すための対象ステート。
+        /// </summary>
+        private static AnimatorState _pendingSubStateDefaultMenuState;
+
+        private static void ArmSubStateDefaultContextMenu(GraphNode node)
+        {
+            _pendingSubStateDefaultMenuState = null;
+            if (!AnimatorExtensionSettings.WindowExtension)
+                return;
+            var e = Event.current;
+            // Unity の StateNode 右クリックは ContextClick（button 判定ではない）
+            if (e == null || e.type != EventType.ContextClick)
+                return;
+            _pendingSubStateDefaultMenuState = AnimatorGraphAccess.GetState(node);
+        }
+
+        private static void GenericMenuShowAsContextPrefix(GenericMenu __instance)
+        {
+            var state = _pendingSubStateDefaultMenuState;
+            _pendingSubStateDefaultMenuState = null;
+            if (state == null || __instance == null)
+                return;
+            if (!AnimatorStateControllerView.CanSetAsSubStateDefault(state))
+                return;
+
+            __instance.AddSeparator(string.Empty);
+            __instance.AddItem(
+                new GUIContent("サブステート内のデフォルトにする"),
+                false,
+                () => AnimatorStateControllerView.SetSubStateMachineDefaultStateAndRefresh(state));
+        }
+
         // ---- サブステートマシンへの移動 ----
 
         private static readonly List<(Object obj, Vector2 position)> PendingMoves = new List<(Object, Vector2)>();

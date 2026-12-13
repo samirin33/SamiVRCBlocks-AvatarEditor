@@ -51,6 +51,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private static readonly PropertyInfo ToolLiveLinkProp = Property(ToolType, "liveLink");
         private static readonly PropertyInfo ToolLayerIndexProp = Property(ToolType, "selectedLayerIndex");
         private static readonly MethodInfo ToolRebuildGraphMethod = Method(ToolType, "RebuildGraph");
+        private static readonly MethodInfo ToolOnInvalidateAnimatorControllerMethod = Method(ToolType, "OnInvalidateAnimatorController");
+        private static readonly FieldInfo ToolParameterEditorField = Field(ToolType, "m_ParameterEditor");
+        private static readonly MethodInfo ParameterViewResetUIMethod = Method(ParameterViewType, "ResetUI");
         private static readonly MethodInfo ToolBuildBreadCrumbsMethod = Method(ToolType, "BuildBreadCrumbsFromSMHierarchy");
         private static readonly MethodInfo ToolAddBreadCrumbMethod = Method(ToolType, "AddBreadCrumb", new[] { typeof(Object), typeof(bool) });
         private static readonly MethodInfo ToolStoreCurrentViewPositionMethod = Method(ToolType, "StoreCurrentViewPosition");
@@ -369,6 +372,122 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             tool.Repaint();
         }
 
+        /// <summary>
+        /// パラメーター変更後に Unity 側へ伝える更新範囲。
+        /// 新規作成中にグラフ／インスペクタまで即時リビルドするとリネームフォーカスやレイアウトが崩れるため、
+        /// 自動更新は <see cref="ParameterList"/> を即時、重い処理は <see cref="NotifyParameterDataChanged"/> で遅延する。
+        /// </summary>
+        [Flags]
+        public enum ParameterRefreshKind
+        {
+            None = 0,
+            /// <summary>Unity 標準 Parameters 一覧（ReorderableList / 検索ツリー）。</summary>
+            ParameterList = 1 << 0,
+            /// <summary>ステートマシン／BlendTree グラフ（辺ラベルのパラメーター名など）。</summary>
+            Graph = 1 << 1,
+            /// <summary>遷移インスペクタや Parameter Driver など外部表示。</summary>
+            Inspectors = 1 << 2,
+            All = ParameterList | Graph | Inspectors,
+        }
+
+        private static ParameterRefreshKind _pendingParameterRefresh;
+        private static bool _parameterRefreshScheduled;
+
+        /// <summary>
+        /// パラメーターデータ変更を通知する。一覧キャッシュは即時、グラフ／インスペクタは delayCall でまとめて実行する。
+        /// </summary>
+        public static void NotifyParameterDataChanged(ParameterRefreshKind kind)
+        {
+            if (kind == ParameterRefreshKind.None)
+                return;
+
+            if ((kind & ParameterRefreshKind.ParameterList) != 0)
+                RefreshParameterListCache();
+
+            var deferred = kind & (ParameterRefreshKind.Graph | ParameterRefreshKind.Inspectors | ParameterRefreshKind.ParameterList);
+            if (deferred == ParameterRefreshKind.None)
+                return;
+
+            _pendingParameterRefresh |= deferred;
+            if (_parameterRefreshScheduled)
+                return;
+            _parameterRefreshScheduled = true;
+            EditorApplication.delayCall += FlushPendingParameterRefresh;
+        }
+
+        /// <summary>再読み込みボタン用。保留中の遅延更新も含め、一覧・グラフ・インスペクタを今すぐ捨て直す。</summary>
+        public static void ReloadParameterCaches()
+        {
+            _pendingParameterRefresh = ParameterRefreshKind.None;
+            _parameterRefreshScheduled = false;
+            ApplyParameterRefresh(ParameterRefreshKind.All);
+        }
+
+        /// <summary>互換用。遅延付きの全更新（一覧即時 + グラフ／インスペクタ遅延）。</summary>
+        public static void InvalidateAfterParameterChange() =>
+            NotifyParameterDataChanged(ParameterRefreshKind.All);
+
+        private static void FlushPendingParameterRefresh()
+        {
+            _parameterRefreshScheduled = false;
+            var kind = _pendingParameterRefresh;
+            _pendingParameterRefresh = ParameterRefreshKind.None;
+            if (kind != ParameterRefreshKind.None)
+                ApplyParameterRefresh(kind);
+        }
+
+        private static void ApplyParameterRefresh(ParameterRefreshKind kind)
+        {
+            if ((kind & ParameterRefreshKind.ParameterList) != 0)
+                RefreshParameterListCache();
+
+            if ((kind & ParameterRefreshKind.Graph) != 0)
+            {
+                try
+                {
+                    ToolOnInvalidateAnimatorControllerMethod?.Invoke(Tool, null);
+                }
+                catch (Exception)
+                {
+                    // ウィンドウ破棄直後などは次の描画に任せる
+                }
+
+                RebuildGraph();
+            }
+
+            if ((kind & ParameterRefreshKind.Inspectors) != 0)
+            {
+                // Behaviour 用にキャッシュされた AvatarParameterDriverEditor の候補配列を先に更新してから、
+                // 遷移インスペクタ等の ForceRebuild を走らせる（拡張インスペクタは Editor を破棄しない）。
+                VRCParameterDriverPickerPatch.RefreshOpenEditors();
+                AnimatorTransitionPasteboard.NotifyTransitionsChanged();
+            }
+
+            RepaintTool();
+        }
+
+        /// <summary>
+        /// Unity 標準 Parameters 一覧の <c>m_ParameterList</c> / 検索ツリーだけを作り直す。
+        /// <c>OnInvalidateAnimatorController</c> は今のタブの SubEditor にしか ResetUI しないため、
+        /// Parameters 側は <c>m_ParameterEditor</c> へ明示的に呼ぶ。
+        /// </summary>
+        public static void RefreshParameterListCache()
+        {
+            var tool = Tool;
+            if (tool == null || ToolParameterEditorField == null || ParameterViewResetUIMethod == null)
+                return;
+            try
+            {
+                var parameterEditor = ToolParameterEditorField.GetValue(tool);
+                if (parameterEditor != null)
+                    ParameterViewResetUIMethod.Invoke(parameterEditor, null);
+            }
+            catch (Exception)
+            {
+                // ParameterControllerView が未生成なら、次回 Parameters タブ表示時に作られる
+            }
+        }
+
         public static void RepaintTool()
         {
             var tool = Tool;
@@ -436,7 +555,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         }
 
         /// <summary>指定レイヤー・ステートマシン階層を Animator ウィンドウに表示し、ノード位置を中央へ寄せる。</summary>
-        public static bool TryNavigateTo(int layerIndex, IList<AnimatorStateMachine> hierarchy, Vector2? focus)
+        /// <param name="focusWindow">true なら Animator ウィンドウへフォーカスする。Play 復元でフォーカスしたくない場合は false。</param>
+        public static bool TryNavigateTo(int layerIndex, IList<AnimatorStateMachine> hierarchy, Vector2? focus, bool focusWindow = true)
         {
             var tool = Tool;
             if (tool == null || ToolLayerIndexProp == null)
@@ -456,7 +576,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return false;
             }
 
-            tool.Focus();
+            if (focusWindow)
+                tool.Focus();
             tool.Repaint();
             return true;
         }

@@ -212,9 +212,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             if (_view != null && AnimatorExtensionSettings.InspectorOverride)
                 _view.HandleSelectionChange();
+            // パラメーター改名後もキャッシュされた Parameter Driver Editor の候補を即時取り直す
+            VRCParameterDriverPickerPatch.RefreshOpenEditors();
             RepaintInspector();
             EditorApplication.delayCall += () =>
             {
+                VRCParameterDriverPickerPatch.RefreshOpenEditors();
                 ActiveEditorTracker.sharedTracker.ForceRebuild();
                 UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
             };

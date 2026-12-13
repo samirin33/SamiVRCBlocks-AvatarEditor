@@ -231,7 +231,6 @@ namespace Samirin33.AvatarEditor.Tools.Editor
 
             var showClip = false;
 
-            DrawSetSubStateDefaultButtonIfNeeded();
             DrawSelectedStateEditor();
             DrawSelectedSubStateMachineNameEditor();
             DrawSelectedBlendTreeEditor();

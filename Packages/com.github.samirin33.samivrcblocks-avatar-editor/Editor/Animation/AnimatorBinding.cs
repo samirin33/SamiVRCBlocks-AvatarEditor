@@ -68,10 +68,17 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         public static void ShortcutNewTransitionDivergeFromFirst() =>
             RunUnlessRenaming(() => TryNewTransitionDivergeFromFirst());
 
-        /// <summary>Animator グラフ上の表示中心（取得不能時は選択付近）に新規ステートを作成。</summary>
-        [Shortcut(ShortcutIds.NewStateAtCursor, KeyCode.N)]
-        public static void ShortcutNewStateAtCursor() =>
+        /// <summary>
+        /// Animator グラフ上の表示中心（取得不能時は選択付近）に新規ステートを作成。
+        /// Action ではなく Clutch にし、OS キーリピートで Begin が再発火しないようにする（離すまで 1 回のみ）。
+        /// </summary>
+        [ClutchShortcut(ShortcutIds.NewStateAtCursor, KeyCode.N)]
+        public static void ShortcutNewStateAtCursor(ShortcutArguments args)
+        {
+            if (args.stage != ShortcutStage.Begin)
+                return;
             RunUnlessRenaming(() => TryCreateNewStateAtCursor());
+        }
 
         /// <summary>
         /// 選択が1つのときは Make Transition（矢印がカーソルについて次のクリックで確定）。2つ以上なら最後のステートへ収束するトランジションを追加。
