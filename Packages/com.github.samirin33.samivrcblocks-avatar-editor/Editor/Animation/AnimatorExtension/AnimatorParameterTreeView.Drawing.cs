@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -78,14 +79,18 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                         GUI.color = Color.Lerp(Color.white, rowColor, 0.75f);
                     GUI.DrawTexture(iconRect, _folderIcon.image, ScaleMode.ScaleToFit);
                     GUI.color = prevColor;
-                    var nameWidth = _nameStyle.CalcSize(new GUIContent(node.Name)).x;
-                    _nameStyle.Draw(nameRect, node.Name, false, false, selected, hasFocus);
-                    GUI.Label(new Rect(nameRect.x + nameWidth + 4f, nameRect.y, 60f, nameRect.height), $"({node.ParameterCount})", _countStyle);
+                    var countLabel = $"({node.ParameterCount})";
+                    var countWidth = _countStyle.CalcSize(new GUIContent(countLabel)).x;
+                    var folderNameWidth = Mathf.Max(8f, nameRect.width - countWidth - 4f);
+                    var folderName = SamirinUi.EllipsizeMiddle(node.Name, _nameStyle, folderNameWidth);
+                    var nameWidth = _nameStyle.CalcSize(new GUIContent(folderName)).x;
+                    _nameStyle.Draw(nameRect, folderName, false, false, selected, hasFocus);
+                    GUI.Label(new Rect(nameRect.x + nameWidth + 4f, nameRect.y, countWidth, nameRect.height), countLabel, _countStyle);
                 }
                 else
                 {
                     var style = IsParameterUnused(node.Path) ? _unusedNameStyle : _nameStyle;
-                    style.Draw(nameRect, node.Name, false, false, selected, hasFocus);
+                    style.Draw(nameRect, SamirinUi.EllipsizeMiddle(node.Name, style, nameRect.width), false, false, selected, hasFocus);
                 }
             }
 

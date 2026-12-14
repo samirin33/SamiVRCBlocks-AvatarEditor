@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -35,7 +36,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         {
             using (new EditorGUILayout.HorizontalScope())
             {
-                var nextText = EditorGUILayout.TextField(label, current ?? string.Empty);
+                var nextText = SamirinUi.TextFieldMiddleEllipsis(label, current ?? string.Empty);
                 return AnimatorParameterPickerField.DrawButtonLayout(nextText, options, ResolvePickerParameterType, GUILayout.Width(120f))
                        ?? nextText;
             }
@@ -46,7 +47,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             const float popupWidth = 98f;
             var textRect = new Rect(rect.x, rect.y, Mathf.Max(10f, rect.width - popupWidth - 4f), rect.height);
             var popupRect = new Rect(textRect.xMax + 4f, rect.y, popupWidth, rect.height);
-            var nextText = EditorGUI.TextField(textRect, current ?? string.Empty);
+            var nextText = SamirinUi.TextFieldMiddleEllipsis(textRect, current ?? string.Empty);
             return AnimatorParameterPickerField.DrawButton(popupRect, nextText, options, ResolvePickerParameterType) ?? nextText;
         }
 

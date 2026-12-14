@@ -119,9 +119,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 GUI.color = prev;
             }
 
-            // ---- 2D の重み計算（Unity と同じ Gradient Band 補間） ----
+            // ---- 2D の重み計算（Unity BlendSpaceUtility / Mecanim と同型） ----
 
-            private const float DirectionalAngleScale = 2f;
+            private const float InversePi = 1f / Mathf.PI;
 
             public static float[] ComputeWeights2D(BlendTreeType type, IReadOnlyList<ChildMotion> children, Vector2 p)
             {
@@ -135,68 +135,242 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     return w;
                 }
 
-                var polar = type != BlendTreeType.FreeformCartesian2D;
-                var sum = 0f;
-                for (var i = 0; i < n; i++)
+                switch (type)
                 {
-                    var pi = children[i].position;
-                    var weight = 1f;
-                    for (var j = 0; j < n && weight > 0f; j++)
-                    {
-                        if (i == j)
-                            continue;
-                        var pj = children[j].position;
-                        float h;
-                        if (polar)
-                            h = PolarInfluence(pi, pj, p);
-                        else
-                        {
-                            var ij = pj - pi;
-                            var len2 = ij.sqrMagnitude;
-                            h = len2 < 1e-8f ? 1f : 1f - Vector2.Dot(p - pi, ij) / len2;
-                        }
-
-                        weight = Mathf.Min(weight, Mathf.Clamp01(h));
-                    }
-
-                    w[i] = weight;
-                    sum += weight;
-                }
-
-                if (sum > 1e-6f)
-                {
-                    for (var i = 0; i < n; i++)
-                        w[i] /= sum;
+                    case BlendTreeType.SimpleDirectional2D:
+                        ComputeSimpleDirectional(w, children, p);
+                        break;
+                    case BlendTreeType.FreeformDirectional2D:
+                        ComputeFreeformDirectional(w, children, p);
+                        break;
+                    default:
+                        ComputeFreeformCartesian(w, children, p);
+                        break;
                 }
 
                 return w;
             }
 
-            private static float PolarInfluence(Vector2 pi, Vector2 pj, Vector2 p)
+            /// <summary>Unity BlendSpaceUtility.ComputeBlendSpace2DSimpleDirectionalWeights 相当。</summary>
+            private static void ComputeSimpleDirectional(float[] w, IReadOnlyList<ChildMotion> children, Vector2 input)
             {
-                var magI = pi.magnitude;
-                var magJ = pj.magnitude;
-                var magP = p.magnitude;
-                var avg = (magI + magJ) * 0.5f;
-                if (avg < 1e-6f)
-                    return 1f;
-                // 原点にある子は方向を持たないため、角度差は相手側（またはサンプル点）の方向で測る
-                float angleIJ, angleIP;
-                if (magI < 1e-6f)
+                var n = children.Count;
+                if (input.sqrMagnitude < 1e-12f)
                 {
-                    angleIJ = 0f;
-                    angleIP = 0f;
-                }
-                else
-                {
-                    angleIJ = magJ < 1e-6f ? 0f : Vector2.SignedAngle(pi, pj) * Mathf.Deg2Rad;
-                    angleIP = magP < 1e-6f ? 0f : Vector2.SignedAngle(pi, p) * Mathf.Deg2Rad;
+                    for (var i = 0; i < n; i++)
+                    {
+                        if (children[i].position.sqrMagnitude < 1e-12f)
+                        {
+                            w[i] = 1f;
+                            return;
+                        }
+                    }
+
+                    var shared = 1f / n;
+                    for (var i = 0; i < n; i++)
+                        w[i] = shared;
+                    return;
                 }
 
-                var vij = new Vector2((magJ - magI) / avg, angleIJ * DirectionalAngleScale);
-                var vip = new Vector2((magP - magI) / avg, angleIP * DirectionalAngleScale);
-                var len2 = vij.sqrMagnitude;
-                return len2 < 1e-8f ? 1f : 1f - Vector2.Dot(vip, vij) / len2;
+                var indexA = -1;
+                var indexB = -1;
+                var indexCenter = -1;
+                var maxDotPos = float.NegativeInfinity;
+                var maxDotNeg = float.NegativeInfinity;
+                for (var i = 0; i < n; i++)
+                {
+                    var pos = children[i].position;
+                    if (pos.sqrMagnitude < 1e-12f)
+                    {
+                        // 原点に複数あるとエンジン側と同様に全重み 0
+                        if (indexCenter >= 0)
+                            return;
+                        indexCenter = i;
+                        continue;
+                    }
+
+                    var dir = pos.normalized;
+                    var dot = Vector2.Dot(dir, input);
+                    var det = dir.x * input.y - dir.y * input.x;
+                    if (det > 0f)
+                    {
+                        if (dot > maxDotPos)
+                        {
+                            maxDotPos = dot;
+                            indexA = i;
+                        }
+                    }
+                    else if (dot > maxDotNeg)
+                    {
+                        maxDotNeg = dot;
+                        indexB = i;
+                    }
+                }
+
+                var centerWeight = 0f;
+                var inside = indexA >= 0 && indexB >= 0;
+                float wA = 0f, wB = 0f;
+                if (inside)
+                {
+                    var a = children[indexA].position;
+                    var b = children[indexB].position;
+                    var triangleDet = b.y * a.x - b.x * a.y;
+                    inside = triangleDet > 0f;
+                    if (inside)
+                    {
+                        wA = (b.y * input.x - b.x * input.y) / triangleDet;
+                        wB = (a.x * input.y - a.y * input.x) / triangleDet;
+                        centerWeight = 1f - wA - wB;
+                        if (centerWeight < 0f)
+                        {
+                            centerWeight = 0f;
+                            var sum = wA + wB;
+                            if (sum > 1e-8f)
+                            {
+                                wA /= sum;
+                                wB /= sum;
+                            }
+                        }
+                        else if (centerWeight > 1f)
+                        {
+                            centerWeight = 1f;
+                            wA = 0f;
+                            wB = 0f;
+                        }
+
+                        w[indexA] = wA;
+                        w[indexB] = wB;
+                    }
+                }
+
+                if (!inside)
+                    centerWeight = 1f;
+
+                if (indexCenter >= 0)
+                    w[indexCenter] = centerWeight;
+                else
+                {
+                    var shared = centerWeight / n;
+                    for (var i = 0; i < n; i++)
+                        w[i] += shared;
+                }
+            }
+
+            /// <summary>Unity Freeform Directional（極座標 Gradient Band + 180° 減衰）相当。</summary>
+            private static void ComputeFreeformDirectional(float[] w, IReadOnlyList<ChildMotion> children, Vector2 input)
+            {
+                var n = children.Count;
+                var magO = input.magnitude;
+                // workspace[i] = (signedAngle(child→input), magO - magI)
+                var workspace = new Vector2[n];
+                var magnitudes = new float[n];
+                for (var i = 0; i < n; i++)
+                {
+                    var pi = children[i].position;
+                    magnitudes[i] = pi.magnitude;
+                    if (input.sqrMagnitude < 1e-12f || pi.sqrMagnitude < 1e-12f)
+                        workspace[i] = new Vector2(0f, magO - magnitudes[i]);
+                    else
+                        workspace[i] = new Vector2(SignedAngleRad(pi, input), magO - magnitudes[i]);
+                }
+
+                for (var i = 0; i < n; i++)
+                {
+                    // 例から 180° 離れるほど減衰
+                    var value = 1f - Mathf.Abs(workspace[i].x) * InversePi;
+                    for (var j = 0; j < n && value > 0f; j++)
+                    {
+                        if (i == j)
+                            continue;
+                        value = Mathf.Min(value, FreeformDirectionalPairWeight(i, j, children, magnitudes, workspace, input));
+                    }
+
+                    w[i] = Mathf.Max(0f, value);
+                }
+
+                NormalizeOrShareEvenly(w);
+            }
+
+            private static float FreeformDirectionalPairWeight(
+                int i, int j, IReadOnlyList<ChildMotion> children, float[] magnitudes, Vector2[] workspace, Vector2 input)
+            {
+                var magI = magnitudes[i];
+                var magJ = magnitudes[j];
+                var magSum = magI + magJ;
+                var avgMagInv = magSum > 0f ? 2f / magSum : 0f;
+                var mag = (magJ - magI) * avgMagInv;
+
+                Vector2 vecIJ;
+                if (magI < 1e-12f || magJ < 1e-12f)
+                    vecIJ = new Vector2(0f, mag);
+                else
+                    vecIJ = new Vector2(SignedAngleRad(children[i].position, children[j].position), mag);
+
+                var vecIO = workspace[i];
+                vecIO.y *= avgMagInv;
+
+                if (children[i].position.sqrMagnitude < 1e-12f)
+                    vecIJ.x = workspace[j].x;
+                else if (children[j].position.sqrMagnitude < 1e-12f)
+                    vecIJ.x = workspace[i].x;
+                else if (Mathf.Abs(vecIJ.x) < 1e-12f || input.sqrMagnitude < 1e-12f)
+                    vecIO.x = vecIJ.x;
+
+                var denom = Vector2.Dot(vecIJ, vecIJ);
+                return denom < 1e-12f ? 1f : 1f - Vector2.Dot(vecIJ, vecIO) / denom;
+            }
+
+            /// <summary>Unity Freeform Cartesian（直交 Gradient Band）相当。</summary>
+            private static void ComputeFreeformCartesian(float[] w, IReadOnlyList<ChildMotion> children, Vector2 input)
+            {
+                var n = children.Count;
+                for (var i = 0; i < n; i++)
+                {
+                    var pi = children[i].position;
+                    var vecIO = input - pi;
+                    var value = 1f;
+                    for (var j = 0; j < n && value > 0f; j++)
+                    {
+                        if (i == j)
+                            continue;
+                        var delta = children[j].position - pi;
+                        var len2 = delta.sqrMagnitude;
+                        if (len2 < 1e-12f)
+                            continue;
+                        value = Mathf.Min(value, 1f - Vector2.Dot(delta, vecIO) / len2);
+                    }
+
+                    w[i] = Mathf.Max(0f, value);
+                }
+
+                NormalizeOrShareEvenly(w);
+            }
+
+            private static float SignedAngleRad(Vector2 from, Vector2 to)
+            {
+                if (from.sqrMagnitude < 1e-12f || to.sqrMagnitude < 1e-12f)
+                    return 0f;
+                var angle = Vector2.Angle(from, to) * Mathf.Deg2Rad;
+                return from.x * to.y - from.y * to.x < 0f ? -angle : angle;
+            }
+
+            private static void NormalizeOrShareEvenly(float[] w)
+            {
+                var sum = 0f;
+                for (var i = 0; i < w.Length; i++)
+                    sum += w[i];
+                if (sum > 1e-6f)
+                {
+                    var inv = 1f / sum;
+                    for (var i = 0; i < w.Length; i++)
+                        w[i] *= inv;
+                    return;
+                }
+
+                // 中心にアニメが無い Directional など、どこも影響 0 のときは均等分配（Unity と同じ）
+                var even = 1f / w.Length;
+                for (var i = 0; i < w.Length; i++)
+                    w[i] = even;
             }
 
             // ---- 選択中の子の重みマップ ----

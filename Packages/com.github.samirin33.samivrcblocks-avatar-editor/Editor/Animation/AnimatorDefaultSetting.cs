@@ -449,8 +449,9 @@ namespace Samirin33.AvatarEditor.Animation.Editor
                 EditorUtility.SetDirty(transition);
             }
 
-            // 新規作成時のみ既定条件を付ける（既存遷移の Change イベントでは付けない）
-            if (!requireFreshUnityDefaults || applyTiming)
+            // 新規作成時のみ既定条件を付ける。
+            // Change では付けない（条件を全削除した既存遷移が「新規っぽい」タイミング値のままだと再付与されるため）
+            if (!requireFreshUnityDefaults)
                 ApplyDefaultConditionIfEmpty(transition);
         }
 

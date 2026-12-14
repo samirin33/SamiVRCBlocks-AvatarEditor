@@ -1,7 +1,7 @@
 {
   "name": "com.github.samirin33.samivrcblocks-avatar-editor",
   "displayName": "SamiVRCBlocks-AvatarEditor",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "unity": "2022.3",
   "description": "VRChat Avatar 3.0 editor tools: Animator shortcuts, clip batch ops, parameters, menu rich text, and related authoring helpers.",
   "author": {

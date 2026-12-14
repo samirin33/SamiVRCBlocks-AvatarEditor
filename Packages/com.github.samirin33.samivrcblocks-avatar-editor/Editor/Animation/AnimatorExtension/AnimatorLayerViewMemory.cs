@@ -15,6 +15,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
     /// Unity 標準はレイヤー変更でパンくずをルートだけに戻し、ViewTransform も保存しない。
     /// <see cref="LayerControllerView"/> の OnSelectLayer は set_selectedLayerIndex（内部で ResetUI）のあと
     /// もう一度 ResetUI するため、復元フラグは同一切替のあいだ残し、毎回の ResetBreadCrumbs 後に戻す。
+    /// 記憶キーは layerIndex ではなくレイヤー根の StateMachine（作成・並べ替えで index がずれても同一レイヤーを辿る）。
     /// </summary>
     [InitializeOnLoad]
     internal static class AnimatorLayerViewMemory
@@ -24,14 +25,16 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             public Object[] Targets = Array.Empty<Object>();
         }
 
-        /// <summary>controller InstanceID と layerIndex の組 → 最後に見ていたパンくず。</summary>
+        /// <summary>controller InstanceID と layer 根 StateMachine InstanceID の組 → 最後に見ていたパンくず。</summary>
         private static readonly Dictionary<long, NavState> States = new Dictionary<long, NavState>();
 
         private static bool _suppress;
         private static bool _pendingRestore;
         private static int _restoreEpoch;
         private static int _restoreControllerId;
-        private static int _restoreLayerIndex;
+        private static int _restoreStateMachineId;
+        /// <summary>いま表示中とみなしているレイヤー根 SM（並べ替えで layers[] が先に動いても Save を誤らないため）。</summary>
+        private static int _viewingStateMachineId;
 
         static AnimatorLayerViewMemory()
         {
@@ -91,10 +94,15 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (controller == null)
                 return;
 
-            Save(controller.GetInstanceID(), oldIndex);
+            // layers[] は並べ替え後に先に書き換わることがあるため、index ではなく表示中 SM / パンくずで覚える
+            var saveSmId = ResolveViewingStateMachineId(controller, oldIndex);
+            Save(controller.GetInstanceID(), saveSmId);
+
+            var restoreSmId = GetLayerStateMachineId(controller, value);
+            // 同じレイヤーを追従するだけの index 更新（並べ替え）なら、ResetUI 後に同じ SM を戻せばよい
             _pendingRestore = true;
             _restoreControllerId = controller.GetInstanceID();
-            _restoreLayerIndex = value;
+            _restoreStateMachineId = restoreSmId != 0 ? restoreSmId : saveSmId;
             var epoch = ++_restoreEpoch;
             // OnSelectLayer が ResetUI を二重に呼ぶため、同一切替が終わるまで pending を残す
             EditorApplication.delayCall += () =>
@@ -114,14 +122,48 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 return;
 
             // pending は delayCall で落とす（2 回目の ResetUI でも再復元するため）
-            Restore(_restoreControllerId, _restoreLayerIndex);
+            Restore(_restoreControllerId, _restoreStateMachineId);
         }
 
-        private static long Key(int controllerId, int layerIndex) => ((long)controllerId << 32) ^ (uint)layerIndex;
+        private static long Key(int controllerId, int stateMachineId) =>
+            ((long)controllerId << 32) ^ (uint)stateMachineId;
 
-        private static void Save(int controllerId, int layerIndex)
+        private static int GetLayerStateMachineId(AnimatorController controller, int layerIndex)
         {
-            if (controllerId == 0 || layerIndex < 0)
+            if (controller == null || layerIndex < 0)
+                return 0;
+            var layers = controller.layers;
+            if (layers == null || layerIndex >= layers.Length)
+                return 0;
+            var sm = layers[layerIndex].stateMachine;
+            return sm != null ? sm.GetInstanceID() : 0;
+        }
+
+        /// <summary>
+        /// いま見ているレイヤー根 SM。パンくず先頭 → グラフの RootSM → 直前の viewing → layers[fallbackIndex]。
+        /// </summary>
+        private static int ResolveViewingStateMachineId(AnimatorController controller, int fallbackLayerIndex)
+        {
+            var targets = AnimatorGraphAccess.GetBreadCrumbTargets();
+            foreach (var t in targets)
+            {
+                if (t is AnimatorStateMachine sm)
+                    return sm.GetInstanceID();
+            }
+
+            var root = AnimatorGraphAccess.RootStateMachine;
+            if (root != null)
+                return root.GetInstanceID();
+
+            if (_viewingStateMachineId != 0)
+                return _viewingStateMachineId;
+
+            return GetLayerStateMachineId(controller, fallbackLayerIndex);
+        }
+
+        private static void Save(int controllerId, int stateMachineId)
+        {
+            if (controllerId == 0 || stateMachineId == 0)
                 return;
 
             // カラム表示中ならパン / ズームを根ごとに残してから離れる
@@ -146,7 +188,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             if (alive.Count == 0)
                 return;
 
-            States[Key(controllerId, layerIndex)] = new NavState { Targets = alive.ToArray() };
+            States[Key(controllerId, stateMachineId)] = new NavState { Targets = alive.ToArray() };
+            _viewingStateMachineId = stateMachineId;
         }
 
         /// <summary>
@@ -165,18 +208,23 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 targets.Add(state);
         }
 
-        private static void Restore(int controllerId, int layerIndex)
+        private static void Restore(int controllerId, int stateMachineId)
         {
-            if (controllerId == 0 || layerIndex < 0)
+            if (controllerId == 0 || stateMachineId == 0)
                 return;
 
             var active = AnimatorGraphAccess.ActiveController;
             if (active == null || active.GetInstanceID() != controllerId)
                 return;
-            if (AnimatorGraphAccess.SelectedLayerIndex != layerIndex)
+
+            // 選択 index 側のレイヤー根が、復元しようとしている SM と一致するか（並べ替え後の index ずれを吸収）
+            var selectedSmId = GetLayerStateMachineId(active, AnimatorGraphAccess.SelectedLayerIndex);
+            if (selectedSmId != 0 && selectedSmId != stateMachineId)
                 return;
 
-            if (!States.TryGetValue(Key(controllerId, layerIndex), out var nav) || nav?.Targets == null || nav.Targets.Length == 0)
+            _viewingStateMachineId = stateMachineId;
+
+            if (!States.TryGetValue(Key(controllerId, stateMachineId), out var nav) || nav?.Targets == null || nav.Targets.Length == 0)
             {
                 AnimatorGraphAccess.CenterView();
                 AnimatorGraphAccess.RepaintTool();

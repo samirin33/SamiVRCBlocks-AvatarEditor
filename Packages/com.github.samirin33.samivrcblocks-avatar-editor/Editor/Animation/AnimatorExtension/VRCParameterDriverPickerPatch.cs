@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 using Samirin33.AvatarEditor.Patching.Editor;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEngine;
 
@@ -104,7 +105,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.PrefixLabel(label);
-                var nextText = EditorGUILayout.TextField(name.stringValue ?? string.Empty);
+                var nextText = SamirinUi.TextFieldMiddleEllipsis(name.stringValue ?? string.Empty);
                 var picked = AnimatorParameterPickerField.DrawButtonLayout(
                     nextText,
                     names,

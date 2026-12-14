@@ -731,7 +731,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var pickerRect = new Rect(textRect.xMax + 4f, cell.y, DirectPickerW, cell.height);
 
             EditorGUI.BeginChangeCheck();
-            var next = EditorGUI.TextField(textRect, c.directBlendParameter ?? "");
+            var next = SamirinUi.TextFieldMiddleEllipsis(textRect, c.directBlendParameter ?? "");
             if (EditorGUI.EndChangeCheck())
             {
                 c.directBlendParameter = next;

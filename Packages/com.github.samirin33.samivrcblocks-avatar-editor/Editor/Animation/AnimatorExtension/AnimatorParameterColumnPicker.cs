@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Samirin33.Editor;
 using UnityEditor;
 using UnityEngine;
 using static Samirin33.AvatarEditor.Tools.Editor.AnimatorParameterPathUtil;
@@ -178,7 +179,7 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var footer = _search.Length > 0 ? DrawResults(bodyRect) : DrawColumns(bodyRect, columns);
 
             var footerRect = new Rect(rect.x + 4f, rect.yMax - FooterHeight, rect.width - 8f, FooterHeight);
-            GUI.Label(footerRect, footer ?? "", _pathStyle);
+            GUI.Label(footerRect, SamirinUi.EllipsizeMiddle(footer ?? "", _pathStyle, footerRect.width), _pathStyle);
 
             if (Event.current.type == EventType.MouseMove)
                 editorWindow.Repaint();
@@ -266,8 +267,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                         DrawTypeBadge(iconRect, fullName);
                     }
 
-                    TempContent.text = label;
-                    _rowStyle.Draw(new Rect(row.x + 22f, row.y, row.width - 38f, row.height), TempContent, false, false, isHighlighted, false);
+                    var nameRect = new Rect(row.x + 22f, row.y, row.width - 38f, row.height);
+                    TempContent.text = SamirinUi.EllipsizeMiddle(label, _rowStyle, nameRect.width);
+                    _rowStyle.Draw(nameRect, TempContent, false, false, isHighlighted, false);
                 }
 
                 if (e.type == EventType.MouseDown && e.button == 0 && row.Contains(e.mousePosition))
@@ -325,12 +327,26 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     DrawTypeGradient(row, name);
                     DrawRowBackground(row, i == _resultIndex, true, e.mousePosition);
                     DrawTypeBadge(new Rect(row.x + 3f, row.y + 1f, 16f, 16f), name);
-                    TempContent.text = GetLeaf(name);
+                    var leaf = GetLeaf(name);
+                    TempContent.text = leaf;
                     var leafWidth = _rowStyle.CalcSize(TempContent).x;
-                    _rowStyle.Draw(new Rect(row.x + 22f, row.y, leafWidth + 4f, row.height), TempContent, false, false, i == _resultIndex, false);
                     var folderPath = GetFolderPath(name);
+                    var maxLeafWidth = folderPath.Length > 0
+                        ? Mathf.Max(24f, row.width - 34f - 40f)
+                        : row.width - 34f;
+                    if (leafWidth > maxLeafWidth)
+                    {
+                        leaf = SamirinUi.EllipsizeMiddle(leaf, _rowStyle, maxLeafWidth);
+                        TempContent.text = leaf;
+                        leafWidth = _rowStyle.CalcSize(TempContent).x;
+                    }
+
+                    _rowStyle.Draw(new Rect(row.x + 22f, row.y, leafWidth + 4f, row.height), TempContent, false, false, i == _resultIndex, false);
                     if (folderPath.Length > 0)
-                        GUI.Label(new Rect(row.x + 30f + leafWidth, row.y, row.width - leafWidth - 34f, row.height), folderPath, _pathStyle);
+                    {
+                        var pathRect = new Rect(row.x + 30f + leafWidth, row.y, row.width - leafWidth - 34f, row.height);
+                        GUI.Label(pathRect, SamirinUi.EllipsizeMiddle(folderPath, _pathStyle, pathRect.width), _pathStyle);
+                    }
                 }
 
                 if (e.type == EventType.MouseDown && e.button == 0 && row.Contains(e.mousePosition))
@@ -576,7 +592,10 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             }
 
             var hasOptions = options != null && options.Count > 0;
-            var label = !hasOptions ? "(候補なし)" : string.IsNullOrEmpty(current) ? "(選択)" : GetLeaf(current);
+            var fullLabel = !hasOptions ? "(候補なし)" : string.IsNullOrEmpty(current) ? "(選択)" : GetLeaf(current);
+            var label = hasOptions && !string.IsNullOrEmpty(current)
+                ? SamirinUi.EllipsizeMiddleForPopup(fullLabel, rect.width)
+                : fullLabel;
             using (new EditorGUI.DisabledScope(!hasOptions))
             {
                 if (EditorGUI.DropdownButton(rect, new GUIContent(label, current), FocusType.Passive, EditorStyles.popup))
