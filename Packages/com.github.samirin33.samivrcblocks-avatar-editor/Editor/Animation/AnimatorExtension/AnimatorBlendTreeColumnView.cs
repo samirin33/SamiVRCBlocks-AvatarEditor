@@ -110,6 +110,11 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         private const float ParamW = 96f;
         private const float AddButtonsW = 40f;
         private const float EndPad = 4f;
+        private const float HeadIconW = 16f;
+        private const float HeadIconAdvance = 20f;
+        private const float ToggleW = 14f;
+        private const float ToggleH = 16f;
+        private const float ToggleAdvance = 16f;
         /// <summary>Direct 列の選択プルダウン幅。テキストは残り幅を使う。</summary>
         private const float DirectPickerW = 72f;
         private const float PadMaxW = 260f;
@@ -302,6 +307,9 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                     yield return sub;
             }
         }
+
+        /// <summary>直下に BlendTree が複数あるときだけ、カード見出しにまとめて開閉するトグルを出す。</summary>
+        private static bool HasHeadToggle(BlendTree tree) => EnumerateDirectChildBlendTrees(tree).Count() >= 2;
 
         private static bool AreDirectChildBlendTreesCollapsed(BlendTree tree)
         {
@@ -612,7 +620,8 @@ namespace Samirin33.AvatarEditor.Tools.Editor
                 _altPending = false;
                 _canvasHost.ReleaseMouse();
                 evt.StopPropagation();
-                OpenCardColorPicker(evt.mousePosition);
+                // 離すまでのわずかなずれで小さなトグルから外れないよう、押した位置で判定する
+                OpenCardColorPicker(_altDownPos);
                 return;
             }
 
@@ -641,20 +650,30 @@ namespace Samirin33.AvatarEditor.Tools.Editor
         }
 
         /// <summary>
-        /// Alt+クリックが入れ子の BlendTree の開閉トグル上なら、その下の BlendTree も含めてまとめて開閉する。
+        /// Alt+クリックがカード見出し、または入れ子の BlendTree の行の開閉トグル上なら、その下の BlendTree も含めてまとめて開閉する。
         /// Alt+クリックはキャンバス側で先に受けるため、トグルの位置はレイアウト定数から求めて判定する。
         /// </summary>
         private static bool TryToggleSubtreeAt(Panel p, Vector2 content)
         {
-            var index = Mathf.FloorToInt((content.y - p.Rect.y - RowsOffset(p.Tree)) / ChildRowH);
+            var local = content - p.Rect.position - new Vector2(CardSide, 0f);
+            if (local.y < PanelHeadH)
+            {
+                var headToggleX = PanelPad + HeadIconAdvance;
+                if (local.x < PanelPad + HeadIconW || local.x >= headToggleX + ToggleAdvance || !HasHeadToggle(p.Tree))
+                    return false;
+                SetDirectChildrenCollapsed(p.Tree, collapsed: !AreDirectChildBlendTreesCollapsed(p.Tree), recursive: true);
+                return true;
+            }
+
+            var index = Mathf.FloorToInt((local.y - RowsOffset(p.Tree)) / ChildRowH);
             var kids = GetKids(p.Tree);
             if (index < 0 || index >= kids.Length || !(kids[index].motion is BlendTree sub))
                 return false;
             if (Array.IndexOf(p.Path, sub.GetInstanceID()) >= 0)
                 return false;
 
-            var toggleX = p.Rect.x + CardSide + IndexW + ColGap;
-            if (content.x < toggleX || content.x > toggleX + 16f)
+            var toggleX = IndexW + ColGap;
+            if (local.x < toggleX || local.x > toggleX + ToggleAdvance)
                 return false;
 
             SetCollapsed(SubtreeIds(sub, includeRoot: true), !Collapsed.Contains(sub.GetInstanceID()));

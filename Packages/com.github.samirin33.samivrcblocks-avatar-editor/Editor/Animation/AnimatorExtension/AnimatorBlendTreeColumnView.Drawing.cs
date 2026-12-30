@@ -307,22 +307,22 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var w = _panelW;
 
             var x = PanelPad;
-            if (GUI.Button(new Rect(x, y + 6f, 16f, 16f), new GUIContent(_blendTreeIcon, "Inspector に表示"), GUIStyle.none))
+            if (GUI.Button(new Rect(x, y + 6f, HeadIconW, 16f), new GUIContent(_blendTreeIcon, "Inspector に表示"), GUIStyle.none))
                 Selection.activeObject = tree;
-            x += 20f;
+            x += HeadIconAdvance;
 
-            // 直下に BlendTree が複数あるとき、子カードをまとめて開閉するフォールアウト
-            if (EnumerateDirectChildBlendTrees(tree).Count() >= 2)
+            // 直下に BlendTree が複数あるとき、子カードをまとめて開閉するフォールアウト。Alt+クリックは TryToggleSubtreeAt が受ける
+            if (HasHeadToggle(tree))
             {
                 var open = !AreDirectChildBlendTreesCollapsed(tree);
                 var newOpen = EditorGUI.Foldout(
-                    new Rect(x, y + 5f, 14f, 16f),
+                    new Rect(x, y + 5f, ToggleW, ToggleH),
                     open,
                     new GUIContent(string.Empty, "子の BlendTree カードをまとめて開閉\nAlt+クリック: さらに深い入れ子もまとめて開閉"),
                     true);
                 if (newOpen != open)
                     SetDirectChildrenCollapsed(tree, collapsed: !newOpen, recursive: Event.current.alt);
-                x += 16f;
+                x += ToggleAdvance;
             }
 
             var rightW = 0f;
@@ -756,12 +756,12 @@ namespace Samirin33.AvatarEditor.Tools.Editor
             var id = sub.GetInstanceID();
             var open = !Collapsed.Contains(id);
 
-            var newOpen = EditorGUI.Foldout(new Rect(r.x, r.y + 1f, 14f, 16f), open, new GUIContent(string.Empty, "子の BlendTree のカードを開閉\nAlt+クリック: その下の BlendTree もまとめて開閉"), true);
+            var newOpen = EditorGUI.Foldout(new Rect(r.x, r.y + 1f, ToggleW, ToggleH), open, new GUIContent(string.Empty, "子の BlendTree のカードを開閉\nAlt+クリック: その下の BlendTree もまとめて開閉"), true);
             if (newOpen != open)
                 SetCollapsed(new[] { id }, !newOpen);
 
             if (IsRepaint)
-                EditorGUI.DrawRect(new Rect(r.x + 16f, r.y + 1f, 5f, r.height - 2f), ColorOf(sub));
+                EditorGUI.DrawRect(new Rect(r.x + ToggleAdvance, r.y + 1f, 5f, r.height - 2f), ColorOf(sub));
 
             if (GUI.Button(new Rect(r.x + 24f, r.y, 16f, 16f), new GUIContent(_blendTreeIcon, "選択"), GUIStyle.none))
                 Selection.activeObject = sub;
